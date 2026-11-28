@@ -287,8 +287,22 @@ function modalOS(o){
     <div class="fbox">
       <label class="chk"><input type="checkbox" id="m-diarias" ${o.com_diarias?'checked':''} onchange="document.getElementById('box-planilha').style.display=this.checked?'block':'none'">
         <span><b>Operação com pagamento de diárias</b><small>Ativa a etapa do SDV (Auxiliar P1).</small></span></label>
-      <label class="chk"><input type="checkbox" id="m-paf" ${o.is_paf?'checked':''}>
-        <span><b>Operação do PAF</b><small>Ativa a etapa “Cadastrada a Op no PAF”, antes do encaminhamento.</small></span></label>
+      <label class="chk"><input type="checkbox" id="m-paf" ${o.is_paf?'checked':''} onchange="document.getElementById('box-paf').style.display=this.checked?'block':'none'">
+        <span><b>Operação do PAF</b><small>Ativa a etapa “Cadastrada a Op no PAF” e, ao <b>encaminhar ao Grupamento</b>, cadastra a operação no PAF.</small></span></label>
+    </div>
+    <div id="box-paf" style="margin-top:12px;display:${o.is_paf?'block':'none'};border:1px solid var(--gold-border,#5a4d2a);border-radius:8px;padding:11px 13px;background:rgba(201,168,39,.05);">
+      <div style="font-size:12px;color:var(--gold-light,#c9a84a);font-weight:700;margin-bottom:9px;">🎖️ Dados do PAF <span style="font-weight:400;color:var(--text-hint)">— usados ao cadastrar a operação no PAF (no encaminhamento)</span></div>
+      <div><label class="lbl">ID da Operação (PAF)</label><input class="input" id="m-paf-idop" value="${esc(o.paf_id_operacao||'')}" placeholder="Ex.: 051.3/2026"></div>
+      <div style="margin-top:10px;"><label class="lbl">Pelotões <span style="font-weight:400;color:var(--text-hint)">(vazio = todos)</span></label>
+        <div id="m-paf-pels" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:5px;">
+          ${[1,2,3,4,5].map(n=>`<label class="chk" style="padding:4px 10px;"><input type="checkbox" class="m-pel" value="${n}" onchange="osRefreshGp()"> ${n}º Pel</label>`).join('')}
+        </div>
+      </div>
+      <div style="margin-top:10px;"><label class="lbl">Grupamentos <span style="font-weight:400;color:var(--text-hint)">(vazio = todos do pelotão)</span></label>
+        <select class="input" id="m-paf-gp-add" onchange="osAddGp(this.value);this.value=''"><option value="">+ adicionar grupamento…</option></select>
+        <div id="m-paf-gp-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>
+        <div style="font-size:11px;color:var(--text-hint);margin-top:4px;">Use quando só um GP específico atua — não o pelotão inteiro.</div>
+      </div>
     </div>
     <div class="row2" style="margin-top:12px;">
       <div><label class="lbl">Início da operação</label><input class="input" id="m-dini" type="date" value="${o.data_operacao_inicio||''}"></div>
@@ -315,6 +329,24 @@ function modalOS(o){
   </div>`;
   _anx = { os_url:o.os_url||'', os_arquivo:o.os_arquivo||'', planilha_url:o.planilha_url||'', planilha_arquivo:o.planilha_arquivo||'', doc_origem_url:o.doc_origem_url||'', doc_origem_arquivo:o.doc_origem_arquivo||'' };
   renderAnx();
+  osPafInit(o);
+}
+// ── PAF: pelotões + grupamentos (igual ao cadastro PAF do admin) ──
+let OS_GRUPAMENTOS=[], OS_SEL_GP=[];
+async function osCarregarGrupamentos(){ if(OS_GRUPAMENTOS.length) return; try{ const g=await _sbRpc('grupamentos_listar',{}); OS_GRUPAMENTOS=Array.isArray(g)?g:[]; }catch(e){ OS_GRUPAMENTOS=[]; } }
+function osPelOfGp(g){ const m=String((g&&(g.pelotao||g.grupamento_completo))||'').match(/(\d+)\s*PEL/i); return m?+m[1]:null; }
+function osGrupCompleto(gp){ const f=OS_GRUPAMENTOS.find(x=>x.gp_responsavel===gp); return f?f.grupamento_completo:gp; }
+function osPelsGet(){ return Array.from(document.querySelectorAll('#m-paf-pels .m-pel:checked')).map(cb=>+cb.value); }
+function osRefreshGp(){ const sel=document.getElementById('m-paf-gp-add'); if(!sel) return; const pels=osPelsGet(); const list=pels.length?OS_GRUPAMENTOS.filter(g=>pels.includes(osPelOfGp(g))):OS_GRUPAMENTOS; sel.innerHTML='<option value="">+ adicionar grupamento…</option>'+list.map(g=>`<option value="${esc(g.gp_responsavel)}">${esc(g.grupamento_completo)}</option>`).join(''); }
+function osRenderGpChips(){ const el=document.getElementById('m-paf-gp-chips'); if(!el) return; el.innerHTML=OS_SEL_GP.map((gp,i)=>`<span class="anexo" style="padding:2px 9px;">${esc(osGrupCompleto(gp))} <b style="cursor:pointer;" onclick="osRemGp(${i})">✕</b></span>`).join(''); }
+function osAddGp(gp){ if(gp && !OS_SEL_GP.includes(gp)){ OS_SEL_GP.push(gp); osRenderGpChips(); } }
+function osRemGp(i){ OS_SEL_GP.splice(i,1); osRenderGpChips(); }
+function osPafInit(o){
+  OS_SEL_GP=Array.isArray(o.grupamentos)?o.grupamentos.slice():[];
+  const pels=Array.isArray(o.pelotoes)?o.pelotoes.map(Number):[];
+  document.querySelectorAll('#m-paf-pels .m-pel').forEach(cb=>{ cb.checked=pels.includes(+cb.value); });
+  if(!OS_GRUPAMENTOS.length){ osCarregarGrupamentos().then(()=>{ osRefreshGp(); osRenderGpChips(); }); }
+  else { osRefreshGp(); osRenderGpChips(); }
 }
 let _anx = {};
 function renderAnx(){
@@ -351,6 +383,9 @@ async function salvarOS(id){
     descricao: document.getElementById('m-desc').value.trim(),
     com_diarias: document.getElementById('m-diarias').checked,
     is_paf: document.getElementById('m-paf').checked,
+    paf_id_operacao: (document.getElementById('m-paf-idop')||{}).value ? document.getElementById('m-paf-idop').value.trim() : '',
+    pelotoes: osPelsGet(),
+    grupamentos: OS_SEL_GP.slice(),
     data_operacao_inicio: document.getElementById('m-dini').value || '',
     data_operacao_fim: document.getElementById('m-dfim').value || '',
     os_url:_anx.os_url, os_arquivo:_anx.os_arquivo, planilha_url:_anx.planilha_url, planilha_arquivo:_anx.planilha_arquivo,
