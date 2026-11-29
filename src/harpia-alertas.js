@@ -14,8 +14,8 @@
   'use strict';
   function _depois(){ if(window.__harpiaDepois){ var f=window.__harpiaDepois; window.__harpiaDepois=null; setTimeout(function(){ try{f();}catch(e){} },300); } }
   if(window.__harpiaAlertasRodando){ alert('O importador de alertas já está rodando.'); return; }
-  if(!/harpia\.meioambiente\.mg\.gov\.br/.test(location.host)){
-    alert('Abra o HARPIA (harpia.meioambiente.mg.gov.br), faça login e rode o importador de alertas por lá.');
+  if(!/alertas\.sccon\.com\.br|harpia\.meioambiente\.mg\.gov\.br/.test(location.host)){
+    alert('Abra o HARPIA (harpia.meioambiente.mg.gov.br ou alertas.sccon.com.br), faça login e rode o importador de alertas por lá.');
     _depois(); return;
   }
   window.__harpiaAlertasRodando = true;
