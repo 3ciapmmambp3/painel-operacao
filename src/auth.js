@@ -681,6 +681,21 @@ window.SbAuth = {
   hashSenha,
 };
 
+/* ── Deep-link pós-login ──────────────────────────────────────────────
+   Numa página interna SEM sessão, guarda o destino (arquivo + query + hash)
+   para o index.html redirecionar pra lá logo após o login. Ex.: alguém manda
+   o link nova-denuncia.html?tipo=denuncia; quem recebe cai no login e, ao
+   entrar, vai direto pra essa tela. Roda síncrono, antes da guarda da página. */
+(function(){
+  try{
+    var arq = (location.pathname.split('/').pop() || '').toLowerCase();
+    if(!arq || arq === 'index.html' || arq === 'trocar-senha.html') return; // páginas do login
+    if(/public/.test(arq)) return;                                          // páginas públicas
+    if(sessaoLer()) return;                                                  // já logado, não precisa
+    sessionStorage.setItem('painel_next', arq + location.search + location.hash);
+  }catch(e){}
+})();
+
 /* ── Item "Gestão Operacional" na barra (só admin_geral/admin/admin_pelotao) ──
    Injeta o link nas páginas com <nav class="topnav"> ESTÁTICO. As páginas que
    montam a barra via topnav.js já incluem o item por lá (marcado data-gestao-op),
