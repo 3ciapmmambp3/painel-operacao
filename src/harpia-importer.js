@@ -13,10 +13,12 @@
    ══════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
+  // encadeia o PRÓXIMO importador (ex.: alertas) quando este terminar
+  function _depois(){ if(window.__harpiaDepois){ var f=window.__harpiaDepois; window.__harpiaDepois=null; setTimeout(function(){ try{f();}catch(e){} },300); } }
   if (window.__harpiaImporterRodando){ alert('O importador já está rodando. Aguarde terminar.'); return; }
-  if (!/alertas\.sccon\.com\.br/.test(location.host)){
-    alert('Abra o HARPIA (alertas.sccon.com.br) e rode o importador por lá.');
-    return;
+  if (!/alertas\.sccon\.com\.br|harpia\.meioambiente\.mg\.gov\.br/.test(location.host)){
+    alert('Abra o HARPIA (harpia.meioambiente.mg.gov.br) e rode o importador por lá.');
+    _depois(); return;
   }
   window.__harpiaImporterRodando = true;
 
@@ -174,7 +176,7 @@
       if (soGeom)  msg += '• ' + soGeom + ' só para preencher o POLÍGONO do imóvel (já têm proprietário)\n';
       msg += '\n(' + todos.length + ' no total.) Pode levar alguns minutos. Dá pra acompanhar e fechar quando quiser — o que já foi importado fica salvo, e numa próxima vez ele continua só pelos que faltam.';
       if (!confirm(msg)){
-        box.remove(); window.__harpiaImporterRodando = false; return;
+        box.remove(); window.__harpiaImporterRodando = false; _depois(); return;
       }
       var feito = 0, comCar = 0, semCar = 0, erros = 0;
       for (var k = 0; k < pend.length && !window.__harpiaCancel; k++){
@@ -199,6 +201,7 @@
       setMsg('❌ Erro: ' + (e && e.message ? e.message : e));
     } finally {
       window.__harpiaImporterRodando = false;
+      _depois();
     }
   })();
 })();
