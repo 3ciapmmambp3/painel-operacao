@@ -256,7 +256,7 @@
           <button class="btn-outline btn-sm" id="f-importar" onclick="importarPlanilha()" title="Traz para o painel os lotes que já estão lançados na aba MC (sem precisar recarregar as pastas)">↻ Importar da planilha</button>
           <button class="btn-outline btn-sm" id="f-kml" onclick="gerarKmlsFaltantes()" title="Gera o KML individual (por GEOCOD) das demandas que estão sem KML, varrendo os KML mestres das pastas da companhia selecionada. Não altera datas nem baixa.">🛰️ Gerar KMLs faltantes</button>
           <button class="btn-outline btn-sm" id="f-car" onclick="consultarCarFaltantes()" title="Consulta no SICAR oficial o imóvel rural (CAR) de cada GEOCOD ainda SEM consulta. RESPEITA o filtro atual (pelotão/grupamento/busca) — ou, se você marcar demandas, só as marcadas. Assim dá pra fazer em partes. Grava o nº do CAR no banco e aparece na gaveta. Cada consulta ao SICAR é lenta.">🌱 Consultar CAR (faltantes)</button>
-          <button class="btn-outline btn-sm" id="f-harpia" onclick="abrirImportadorHarpia()" title="Num clique só, traz do HARPIA: o CAR (proprietário/CPF/imóvel) e, para os alertas feitos direto no HARPIA, a ÁREA (polígono) e o CROQUI (antes/depois). Usa um atalho (bookmarklet) que roda na página do HARPIA logado.">🦅 Importar do HARPIA</button>
+          <button class="btn-outline btn-sm" id="f-harpia" onclick="abrirImportadorHarpia()" title="Dois atalhos (bookmarklets) que rodam na página do HARPIA: CAR (proprietário/CPF/imóvel/área — sem login) e Alertas (área + croqui dos alertas feitos no HARPIA — precisa login).">🦅 Importar do HARPIA</button>
           <button class="btn-outline btn-sm" id="f-harpia-geo" onclick="document.getElementById('harpia-geo-input').click()" title="Importa os arquivos exportados do HARPIA (o GeoJSON do polígono + a imagem do croqui). Casa pelo ID do arquivo com o código da demanda: o GeoJSON vira a ÁREA no mapa e a imagem vira o CROQUI. Serve para alertas feitos direto no HARPIA (sem lote).">📥 Importar croqui/área do HARPIA</button>
           <input type="file" id="harpia-geo-input" multiple accept=".geojson,.json,.jpg,.jpeg,.png,.webp" style="display:none" onchange="importarHarpiaArquivos(this.files); this.value='';">
           <button class="btn-outline btn-sm" id="f-uc" onclick="verificarUCFaltantes()" title="Consulta no IDE do Estado (público) a Unidade de Conservação E o contexto ambiental (embargo, Reserva Legal/APP a recompor, Mata Atlântica) de TODOS os MCs ainda sem consulta, e grava. Roda aqui no painel.">🏞️ Verificar UC + Ambiental (faltantes)</button>
@@ -2182,44 +2182,54 @@ function _abrirMapaUC(d, la, lo, feats){
    o acesso ao CAR é liberado pelo Referer do Harpia — sem senha, sem captcha. */
 function abrirImportadorHarpia(){
   const origin = location.origin;
-  const bm = "javascript:(function(){var o='"+origin+"';window.__harpiaDepois=function(){fetch(o+'/harpia-alertas.js?v='+Date.now()).then(function(r){return r.text();}).then(function(t){(0,eval)(t);}).catch(function(e){alert('Erro ao carregar o importador de alertas: '+(e&&e.message||e));});};fetch(o+'/harpia-importer.js?v='+Date.now()).then(function(r){return r.text();}).then(function(t){(0,eval)(t);}).catch(function(e){alert('Erro ao carregar o importador: '+(e&&e.message||e));});})();";
+  // DOIS atalhos SEPARADOS (independentes):
+  //  • CAR     → roda SEM login, com frequência (demora mais).
+  //  • Alertas → PRECISA de login no HARPIA, de vez em quando (rápido).
+  const bmCar = "javascript:(function(){fetch('"+origin+"/harpia-importer.js?v='+Date.now()).then(function(r){return r.text();}).then(function(t){(0,eval)(t);}).catch(function(e){alert('Erro ao carregar o importador de CAR: '+(e&&e.message||e));});})();";
+  const bmAle = "javascript:(function(){fetch('"+origin+"/harpia-alertas.js?v='+Date.now()).then(function(r){return r.text();}).then(function(t){(0,eval)(t);}).catch(function(e){alert('Erro ao carregar o importador de alertas: '+(e&&e.message||e));});})();";
   const bm2 = "javascript:(function(){fetch('"+origin+"/harpia-camadas.js?v='+Date.now()).then(function(r){return r.text();}).then(function(t){(0,eval)(t);}).catch(function(e){alert('Erro ao carregar o descobridor: '+(e&&e.message||e));});})();";
   const old=document.getElementById('_harpiaModal'); if(old) old.remove();
   const ov=document.createElement('div'); ov.id='_harpiaModal';
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1300;padding:16px';
   const box=document.createElement('div');
-  box.style.cssText='background:var(--bg-card);border:1px solid var(--border);border-radius:14px;max-width:560px;width:100%;max-height:88vh;overflow:auto;padding:22px;color:var(--text-white);box-shadow:0 20px 60px rgba(0,0,0,.45)';
+  box.style.cssText='background:var(--bg-card);border:1px solid var(--border);border-radius:14px;max-width:580px;width:100%;max-height:88vh;overflow:auto;padding:22px;color:var(--text-white);box-shadow:0 20px 60px rgba(0,0,0,.45)';
   box.innerHTML=
-    `<div style="font-size:16px;font-weight:800;color:var(--gold);margin-bottom:4px">🦅 Importar do HARPIA (CAR + Alertas)</div>`+
-    `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px">Num clique só, traz do HARPIA: o <b>CAR</b> (proprietário, CPF, imóvel, área) <b>e</b> — para os alertas feitos direto no HARPIA — a <b>área (polígono no mapa)</b> e o <b>croqui (imagem antes/depois)</b>. Automático. Só preenche o que está faltando.</div>`+
-    `<div style="background:var(--bg-input);border:1px solid var(--border-mid);border-radius:10px;padding:14px;margin-bottom:14px">`+
-      `<div style="font-weight:700;margin-bottom:8px">Passo a passo (só na 1ª vez você instala):</div>`+
-      `<ol style="margin:0 0 4px 18px;padding:0;font-size:12.5px;line-height:1.7">`+
-        `<li><b>Arraste</b> o botão verde abaixo para a sua <b>barra de favoritos</b> do navegador.<br><span style="color:var(--text-hint)">(se a barra estiver escondida: Ctrl+Shift+B)</span></li>`+
-        `<li>Abra o <b>HARPIA</b> (harpia.meioambiente.mg.gov.br) e <b>faça login</b> (necessário para os alertas).</li>`+
-        `<li>Clique no favorito <b>“Importar HARPIA 3ªCia”</b> → ele importa CAR + área + croqui sozinho (um após o outro).</li>`+
-        `<li>Volte aqui e <b>atualize a página</b> — os dados aparecem na gaveta de cada MC.</li>`+
-      `</ol>`+
+    `<div style="font-size:16px;font-weight:800;color:var(--gold);margin-bottom:4px">🦅 Importar do HARPIA</div>`+
+    `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px">São <b>dois atalhos separados</b>. Instale cada um <b>uma vez</b> (arrastando para os favoritos). Depois é só abrir o HARPIA e clicar. Cada um <b>só preenche o que está faltando</b> — não refaz nem apaga o que já veio.</div>`+
+    `<div style="background:var(--bg-input);border:1px solid var(--success);border-radius:10px;padding:14px;margin-bottom:12px">`+
+      `<div style="font-weight:800;margin-bottom:4px">🌱 CAR &nbsp;<span style="font-size:11px;font-weight:600;color:var(--text-hint)">— proprietário · CPF · imóvel · área · polígono do imóvel</span></div>`+
+      `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px"><b>Não precisa de login.</b> É o que você roda com mais frequência.</div>`+
+      `<div style="text-align:center">`+
+        `<a id="_bmCar" style="display:inline-block;background:var(--success);color:#fff;font-weight:800;font-size:14px;padding:10px 18px;border-radius:9px;text-decoration:none;cursor:grab;user-select:none">🌱 Importar CAR — 3ª Cia</a>`+
+        `<div style="font-size:11px;color:var(--text-hint);margin-top:6px">↑ arraste para os favoritos (não clique aqui) · <a href="#" id="_cpCar" style="color:var(--gold-light)">copiar código</a></div>`+
+      `</div>`+
     `</div>`+
-    `<div style="text-align:center;margin-bottom:12px">`+
-      `<a id="_bmLink" style="display:inline-block;background:var(--success);color:#fff;font-weight:800;font-size:14px;padding:11px 20px;border-radius:9px;text-decoration:none;cursor:grab;user-select:none">🌱 Importar HARPIA 3ªCia</a>`+
-      `<div style="font-size:11px;color:var(--text-hint);margin-top:6px">↑ arraste este botão para os favoritos (não clique aqui)</div>`+
+    `<div style="background:var(--bg-input);border:1px solid #2f6ea0;border-radius:10px;padding:14px;margin-bottom:12px">`+
+      `<div style="font-weight:800;margin-bottom:4px">🛰️ Alertas &nbsp;<span style="font-size:11px;font-weight:600;color:var(--text-hint)">— área (polígono) · croqui antes/depois dos alertas feitos no HARPIA</span></div>`+
+      `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px"><b style="color:#7fc0ff">Precisa estar LOGADO no HARPIA.</b> Roda de vez em quando, quando surgir alerta sem área/croqui.</div>`+
+      `<div style="text-align:center">`+
+        `<a id="_bmAle" style="display:inline-block;background:#1f6b9e;color:#fff;font-weight:800;font-size:14px;padding:10px 18px;border-radius:9px;text-decoration:none;cursor:grab;user-select:none">🛰️ Importar Alertas — 3ª Cia</a>`+
+        `<div style="font-size:11px;color:var(--text-hint);margin-top:6px">↑ arraste para os favoritos (não clique aqui) · <a href="#" id="_cpAle" style="color:var(--gold-light)">copiar código</a></div>`+
+      `</div>`+
     `</div>`+
+    `<div style="font-size:11.5px;color:var(--text-hint);background:var(--bg-card);border:1px dashed var(--border-mid);border-radius:8px;padding:10px 12px;margin-bottom:12px">Depois de rodar, volte aqui e <b>atualize a página</b> (Ctrl+Shift+R) — os dados aparecem na gaveta de cada MC. Barra de favoritos escondida? <b>Ctrl+Shift+B</b>.</div>`+
     `<div style="border-top:1px dashed var(--border-mid);margin:4px 0 12px;padding-top:12px;text-align:center">`+
       `<div style="font-size:12px;color:var(--text-muted);margin-bottom:8px">🔎 <b>Descobrir camadas</b> (verificar se o Harpia tem APP / Reserva Legal / Cobertura do Solo):</div>`+
       `<a id="_bmLink2" style="display:inline-block;background:var(--bg-input);border:1px solid var(--gold);color:var(--gold-light);font-weight:800;font-size:13px;padding:9px 16px;border-radius:9px;text-decoration:none;cursor:grab;user-select:none">🔎 Camadas Harpia</a>`+
       `<div style="font-size:11px;color:var(--text-hint);margin-top:6px">arraste para os favoritos, abra o Harpia, clique nele e me mande o resultado</div>`+
     `</div>`+
     `<div style="display:flex;gap:8px;justify-content:flex-end">`+
-      `<button class="anxbtn" id="_bmCopy">📋 Copiar o código do atalho</button>`+
       `<button class="anxbtn" id="_bmClose" style="background:var(--bg-input)">Fechar</button>`+
     `</div>`;
   ov.appendChild(box); document.body.appendChild(ov);
-  box.querySelector('#_bmLink').setAttribute('href', bm);
+  box.querySelector('#_bmCar').setAttribute('href', bmCar);
+  box.querySelector('#_bmAle').setAttribute('href', bmAle);
   box.querySelector('#_bmLink2').setAttribute('href', bm2);
   box.querySelector('#_bmClose').onclick=()=>ov.remove();
   ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
-  box.querySelector('#_bmCopy').onclick=()=>{ const ok=()=>toast('Código copiado. Crie um favorito e cole no endereço (URL).'); if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(bm).then(ok).catch(()=>_copyFallback(bm,ok)); } else _copyFallback(bm,ok); };
+  const _cp=(txt)=>{ const ok=()=>toast('Código copiado. Crie um favorito e cole no endereço (URL).'); if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(ok).catch(()=>_copyFallback(txt,ok)); } else _copyFallback(txt,ok); };
+  box.querySelector('#_cpCar').onclick=(e)=>{ e.preventDefault(); _cp(bmCar); };
+  box.querySelector('#_cpAle').onclick=(e)=>{ e.preventDefault(); _cp(bmAle); };
 }
 
 /* ── Importar croqui/área exportados do HARPIA ───────────────────────────
