@@ -1,14 +1,17 @@
 /* ══════════════════════════════════════════════════════════════════════
-   Importador de ALERTAS do HARPIA (área + croqui) — 3ª Cia PM MAmb
+   Importador de ALERTAS do HARPIA por LOCALIZAÇÃO (área + croqui) — 3ª Cia
    ----------------------------------------------------------------------
-   RODA NA PÁGINA DO HARPIA (harpia.meioambiente.mg.gov.br), LOGADO — o token
-   da API de alertas fica no sessionStorage. Mira nos MC do painel SEM área
-   (kml_content nulo) — que é a lacuna dos alertas feitos direto no HARPIA —
-   e, para cada um, consulta a API por idsAlerts (em lote pequeno) e grava:
-     • geoJsonGeometry → kml_content  (a área/polígono aparece no mapa do MC)
+   RODA NA PÁGINA DO HARPIA (alertas.sccon.com.br OU harpia.meioambiente.mg.gov.br),
+   LOGADO — o token da API de alertas fica no sessionStorage.
+
+   Muitos MC (lançados à mão) têm coordenada mas o `codigo` NÃO é o id do alerta
+   do HARPIA. Então casamos por LOCAL: para cada MC sem área (kml_content nulo),
+   acha o alerta do HARPIA naquele ponto e grava:
+     • geoJsonGeometry → kml_content  (área/polígono no mapa do MC)
      • urlScreen (croqui antes/depois) → Storage (ou link direto) → anexos
-   Casa pelo codigo (= ID do alerta). COMPLEMENTAR: só preenche o que falta,
-   NÃO mexe em datas, baixa ou no Carregar lote.
+   Matching CONSERVADOR (só casa com alta confiança): id exato do alerta, OU
+   ponto dentro do polígono, OU a ≤ LIMITE_M metros da borda. Senão, NÃO casa.
+   COMPLEMENTAR: só preenche o que falta, não mexe em datas/baixa/lote.
    ══════════════════════════════════════════════════════════════════════ */
 (function(){
   'use strict';
@@ -24,23 +27,24 @@
   var KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpybmJlYmpzendrbXF1enRoamZhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzOTA4MzEsImV4cCI6MjA5NDk2NjgzMX0.di9t2SOCTLZ2uPFOnTOiy6srvt7GC5cdqenZZScXve4';
   var H   = { apikey:KEY, Authorization:'Bearer '+KEY };
   var API = 'https://deforestation-data-alertas.sccon.com.br/api-projects/alerts/V2/search';
-  var LOTE = 10;                 // ids por consulta à API (pequeno = seguro)
-  var PAUSA = 150;
+  var MAPA_CIDADES = SB+'/storage/v1/object/public/anexos-operacionais/mc-ref/harpia-cidades-mg.json';
+  var DATA_INI = '2023-06-01';           // janela de busca por cidade (cobre os MC)
+  var LIMITE_M = 60;                      // casa por proximidade só até 60 m da borda
+  var LOTE_CRO = 50;                      // ids por consulta de croqui (urlScreen)
+  var PAUSA = 120;
 
-  function tokenHarpia(){
-    var raw = sessionStorage.getItem('token'), tok = raw;
-    try { var o = JSON.parse(raw); tok = o.access_token || o.token || o.accessToken || o.jwt || raw; } catch(e){}
-    return tok;
-  }
+  function hojeISO(){ var d=new Date(); return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2); }
+  function norm(s){ return (s==null?'':String(s)).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s*-\s*MG$/,'').replace(/[^A-Z ]/g,'').trim(); }
+  function tokenHarpia(){ var raw=sessionStorage.getItem('token'),tok=raw; try{var o=JSON.parse(raw);tok=o.access_token||o.token||o.accessToken||o.jwt||raw;}catch(e){} return tok; }
 
-  // ── overlay de progresso ──────────────────────────────────────────────
-  var old = document.getElementById('__harpiaAlertasBox'); if(old) old.remove();
-  var box = document.createElement('div'); box.id='__harpiaAlertasBox';
-  box.style.cssText='position:fixed;top:16px;right:16px;z-index:2147483647;width:400px;max-width:92vw;background:#122235;color:#eaf1ec;border:1px solid #2f6ea0;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);font:13px/1.5 Arial,Helvetica,sans-serif;overflow:hidden';
-  box.innerHTML='<div style="background:#1f6b9e;padding:10px 14px;font-weight:800;display:flex;align-items:center;gap:8px">🛰️ Importar alertas do HARPIA'
+  // ── overlay ───────────────────────────────────────────────────────────
+  var old=document.getElementById('__harpiaAlertasBox'); if(old) old.remove();
+  var box=document.createElement('div'); box.id='__harpiaAlertasBox';
+  box.style.cssText='position:fixed;top:16px;right:16px;z-index:2147483647;width:410px;max-width:92vw;background:#122235;color:#eaf1ec;border:1px solid #2f6ea0;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);font:13px/1.5 Arial,Helvetica,sans-serif;overflow:hidden';
+  box.innerHTML='<div style="background:#1f6b9e;padding:10px 14px;font-weight:800;display:flex;align-items:center;gap:8px">🛰️ Importar alertas do HARPIA (por local)'
     +'<button id="haClose" style="margin-left:auto;background:transparent;border:0;color:#fff;font-size:18px;cursor:pointer;line-height:1">✕</button></div>'
     +'<div style="padding:14px">'
-    +'<div id="haMsg" style="margin-bottom:10px">Procurando MCs sem área…</div>'
+    +'<div id="haMsg" style="margin-bottom:10px">Preparando…</div>'
     +'<div style="background:#091521;border-radius:8px;height:12px;overflow:hidden;border:1px solid #2f6ea0"><div id="haBar" style="height:100%;width:0;background:#49a7e0;transition:width .2s"></div></div>'
     +'<div id="haStat" style="margin-top:8px;font-size:12px;color:#9fc4e0"></div>'
     +'<div id="haLog" style="margin-top:10px;max-height:160px;overflow:auto;font-size:11.5px;color:#cfe0ee;border-top:1px solid #244;padding-top:8px;display:none"></div>'
@@ -58,6 +62,13 @@
   function geomKml(g){ if(!g) return ''; if(g.type==='Polygon') return polyKml(g.coordinates); if(g.type==='MultiPolygon') return '<MultiGeometry>'+g.coordinates.map(polyKml).join('')+'</MultiGeometry>'; return ''; }
   function wrapKml(cod,g){ return '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Folder><name>MC_'+cod+'</name><Placemark><name>'+cod+'</name><Style><LineStyle><color>ff0000ff</color><width>2</width></LineStyle><PolyStyle><fill>0</fill></PolyStyle></Style>'+geomKml(g)+'</Placemark></Folder></Document></kml>'; }
 
+  // ── geometria: ponto-dentro + distância à borda (metros) ──────────────
+  function rings(g){ if(!g) return []; if(g.type==='Polygon') return [g.coordinates[0]]; if(g.type==='MultiPolygon') return g.coordinates.map(function(p){return p[0];}); return []; }
+  function inRing(p,r){ var x=p[0],y=p[1],ins=false; for(var i=0,j=r.length-1;i<r.length;j=i++){ var xi=r[i][0],yi=r[i][1],xj=r[j][0],yj=r[j][1]; var h=((yi>y)!=(yj>y))&&(x<(xj-xi)*(y-yi)/(yj-yi)+xi); if(h)ins=!ins; } return ins; }
+  function inside(p,g){ return rings(g).some(function(r){return inRing(p,r);}); }
+  function distBordaM(p,g){ var mlon=105000, mlat=111000, best=1e12; rings(g).forEach(function(r){ for(var i=0;i<r.length;i++){ var dx=(r[i][0]-p[0])*mlon, dy=(r[i][1]-p[1])*mlat, d=Math.sqrt(dx*dx+dy*dy); if(d<best)best=d; } }); return best; }
+  function areaRel(g){ var r=rings(g)[0]; if(!r)return 1e18; var a=0; for(var i=0,j=r.length-1;i<r.length;j=i++){ a+=(r[j][0]*r[i][1]-r[i][0]*r[j][1]); } return Math.abs(a); }
+
   function temCroquiHarpia(d){ return Array.isArray(d.anexos) && d.anexos.some(function(a){ return a && a.fonte==='harpia'; }); }
 
   async function uploadCroqui(cod, blob){
@@ -66,107 +77,131 @@
     if(!r.ok) throw new Error('upload '+r.status);
     return SB+'/storage/v1/object/public/anexos-operacionais/'+path;
   }
-  // tenta baixar e re-hospedar (permanente); se o navegador bloquear (CORS),
-  // cai pro link público direto do HARPIA — nunca trava por causa da imagem.
   async function croquiUrl(cod, urlScreen){
-    try{ var ir=await fetch(urlScreen); if(ir.ok){ var b=await ir.blob(); if(b && b.size>0){ return { url:await uploadCroqui(cod,b), modo:'rehost' }; } } }catch(e){}
+    try{ var ir=await fetch(urlScreen); if(ir.ok){ var b=await ir.blob(); if(b&&b.size>0) return { url:await uploadCroqui(cod,b), modo:'rehost' }; } }catch(e){}
     return { url:urlScreen, modo:'link' };
   }
 
-  // ── loop principal ────────────────────────────────────────────────────
+  async function buscaCidade(tok, cityId, end){
+    var body={ selectedFilters:[{ localType:'CITY', parentLocalIds:[cityId] }], rangeDate:[{ start:DATA_INI, end:end }] };
+    var r=await fetch(API, { method:'POST', headers:{ 'Authorization':'Bearer '+tok, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
+    if(r.status===401||r.status===403) throw { expirou:true };
+    if(!r.ok) throw new Error('busca cidade HTTP '+r.status);
+    var j=await r.json(); return Array.isArray(j)?j:(j.items||j.content||j.data||[]);
+  }
+  // casa um ponto a um alerta do conjunto (id exato > dentro > borda<=LIMITE)
+  function casar(p, codigo, lista){
+    var idCod = /^\d+$/.test(codigo) ? Number(codigo) : null;
+    var dentro=[], best=null, bestD=1e12;
+    for(var i=0;i<lista.length;i++){ var a=lista[i]; var g=a.geoJsonGeometry||a.geometry; if(!g) continue;
+      if(idCod!=null && a.id===idCod) return { a:a, modo:'id' };
+      if(inside(p,g)) dentro.push(a);
+      var d=distBordaM(p,g); if(d<bestD){ bestD=d; best=a; }
+    }
+    if(dentro.length){ dentro.sort(function(x,y){return areaRel(x.geoJsonGeometry||x.geometry)-areaRel(y.geoJsonGeometry||y.geometry);}); return { a:dentro[0], modo:'dentro' }; }
+    if(best && bestD<=LIMITE_M) return { a:best, modo:'borda', d:Math.round(bestD) };
+    return null;
+  }
+
+  // ── fluxo ─────────────────────────────────────────────────────────────
   (async function run(){
     try{
-      // 1) MCs ativos SEM área (kml_content nulo) = a lacuna dos alertas feitos
-      //    direto no HARPIA. Consulta leve e direta (sem baixar kml de todos).
+      // 1) mapa de cidades (Storage) + token
+      setMsg('Carregando mapa de municípios…');
+      var cidades={}; try{ cidades=await (await fetch(MAPA_CIDADES)).json(); }catch(e){ setMsg('❌ Não consegui carregar o mapa de municípios. Tente de novo.'); window.__harpiaAlertasRodando=false; _depois(); return; }
+      var tok=tokenHarpia();
+      if(!tok){ setMsg('⚠️ Não encontrei a sessão do HARPIA.<br>Faça <b>login</b> e rode de novo.'); window.__harpiaAlertasRodando=false; _depois(); return; }
+
+      // 2) MCs ativos SEM área, com coordenada
       setMsg('Carregando MCs sem área…');
       var rows=[], off=0, PAG=1000;
       while(!window.__harpiaAlertasCancel){
-        var rq=await fetch(SB+'/rest/v1/mc_demandas?select=id,codigo,anexos&ativo=eq.true&kml_content=is.null&order=codigo&limit='+PAG+'&offset='+off, {headers:H});
-        if(!rq.ok){ throw new Error('Supabase '+rq.status+' ao listar MCs'); }
+        var rq=await fetch(SB+'/rest/v1/mc_demandas?select=id,codigo,municipio,coord_x,coord_y,anexos&ativo=eq.true&kml_content=is.null&coord_y=not.is.null&order=municipio&limit='+PAG+'&offset='+off, {headers:H});
+        if(!rq.ok){ throw new Error('Supabase '+rq.status); }
         var lote=await rq.json(); if(!lote.length) break;
         rows=rows.concat(lote); setMsg('Carregando MCs sem área… <b>'+rows.length+'</b>');
         if(lote.length<PAG) break; off+=PAG;
       }
-      // 2) agrupa por codigo (dedupe) — só códigos numéricos (IDs de alerta)
-      var porCod={};
+
+      // 3) agrupa por cidade (via município → id); separa os sem cidade
+      var porCidade={}, semCidade=0, aptos=0;
       rows.forEach(function(d){
-        if(!d.codigo) return; var c=String(d.codigo); if(!/^\d+$/.test(c)) return;
-        var g=porCod[c]||(porCod[c]={codigo:c, anexos:(d.anexos||[]), needCroqui:true});
-        if(Array.isArray(d.anexos)&&d.anexos.length && !(g.anexos&&g.anexos.length)) g.anexos=d.anexos;
-        if(temCroquiHarpia(d)) g.needCroqui=false;
+        var lx=parseFloat(d.coord_x), ly=parseFloat(d.coord_y); if(!isFinite(lx)||!isFinite(ly)) return;
+        var cid=cidades[norm(d.municipio)]; if(!cid){ semCidade++; return; }
+        (porCidade[cid]=porCidade[cid]||[]).push({ id:d.id, codigo:String(d.codigo||''), pt:[lx,ly], anexos:(d.anexos||[]), needCro:!temCroquiHarpia(d) });
+        aptos++;
       });
-      var pend=Object.keys(porCod);
-      var total=pend.length;
-      if(!total){ setMsg('✅ Nada pendente — todos os MC já têm área (polígono no mapa).'); setStat(''); window.__harpiaAlertasRodando=false; _depois(); return; }
+      var cityIds=Object.keys(porCidade);
+      if(!aptos){ setMsg('✅ Nada a casar — todos os MC sem área já foram tratados (ou sem município reconhecido).'); window.__harpiaAlertasRodando=false; _depois(); return; }
 
-      var tok=tokenHarpia();
-      if(!tok){ setMsg('⚠️ Não encontrei a sessão do HARPIA.<br>Faça <b>login</b> no HARPIA e rode de novo.'); window.__harpiaAlertasRodando=false; _depois(); return; }
-      var AH={ 'Authorization':'Bearer '+tok, 'Content-Type':'application/json' };
+      // 3.5) teste de conexão
+      setMsg('Testando conexão com a API do HARPIA…');
+      try{ await buscaCidade(tok, Number(cityIds[0]), hojeISO()); }
+      catch(e){ if(e&&e.expirou){ setMsg('⚠️ Sessão do HARPIA expirada. Recarregue o HARPIA logado e rode de novo.'); } else { setMsg('❌ A API não respondeu: '+((e&&e.message)||e)); } window.__harpiaAlertasRodando=false; _depois(); return; }
 
-      // 2.5) TESTE DE CONEXÃO — confirma que a API responde antes de confirmar nada
-      setMsg('Testando conexão com a API de alertas do HARPIA…');
-      var teste;
-      try{
-        var tr=await fetch(API, {method:'POST', headers:AH, body:JSON.stringify({ idsAlerts:[Number(pend[0])] })});
-        var ttxt=await tr.text(); var tj=null; try{tj=JSON.parse(ttxt);}catch(e){}
-        teste={ status:tr.status, ok:tr.ok, arr:(Array.isArray(tj)?tj:((tj&&(tj.content||tj.items||tj.data))||[])), corpo:(ttxt||'').slice(0,180) };
-      }catch(e){ teste={ status:0, ok:false, arr:[], corpo:'FALHA/CORS: '+(e&&e.message||e) }; }
-      if(!teste.ok){
-        setMsg('❌ A API de alertas recusou a chamada (<b>HTTP '+teste.status+'</b>).'
-          + (teste.status===401||teste.status===403 ? '<br>Parece <b>sessão expirada</b> — recarregue o HARPIA logado e rode de novo.' : '<br>Resposta: <code style="font-size:10px">'+teste.corpo.replace(/</g,'&lt;')+'</code>'));
-        window.__harpiaAlertasRodando=false; _depois(); return;
-      }
-      log('✓ teste: HTTP '+teste.status+' · a API respondeu com '+teste.arr.length+' alerta(s) para o 1º código ('+pend[0]+')');
-
-      var semCroqui=pend.filter(function(c){return porCod[c].needCroqui;}).length;
-      if(!confirm('Importar do HARPIA a ÁREA de '+total+' ponto(s) sem polígono?\n\n• '+total+' sem ÁREA (polígono no mapa)\n• '+semCroqui+' também sem CROQUI (imagem antes/depois)\n\nA conexão foi testada e OK (HTTP '+teste.status+'). Casa pelo ID do alerta (= código do MC). Dá pra acompanhar e fechar quando quiser — o que foi importado fica salvo.')){
+      if(!confirm('Importar do HARPIA por LOCALIZAÇÃO?\n\n• '+aptos+' MC sem área, em '+cityIds.length+' município(s)\n'+(semCidade?('• '+semCidade+' sem município reconhecido (ficam de fora)\n'):'')+'\nPara cada ponto, acha o alerta do HARPIA naquele lugar (casa só com alta confiança) e traz ÁREA + CROQUI. Dá pra acompanhar e fechar quando quiser — o que entrar fica salvo.')){
         box.remove(); window.__harpiaAlertasRodando=false; _depois(); return;
       }
 
-      var feito=0, areaOK=0, croOK=0, croLink=0, naoAchou=0, erros=0;
-      for(var i=0; i<pend.length && !window.__harpiaAlertasCancel; i+=LOTE){
-        var grupo=pend.slice(i, i+LOTE);
-        var ids=grupo.map(Number);
-        var alertas=[];
-        try{
-          var r=await fetch(API, {method:'POST', headers:AH, body:JSON.stringify({ idsAlerts:ids })});
-          if(r.status===401||r.status===403){ setMsg('⚠️ Sessão do HARPIA expirada no meio. Recarregue o HARPIA (logado) e rode de novo — o que já entrou fica salvo.'); break; }
-          if(!r.ok){ var et=(await r.text()||'').slice(0,80); erros+=grupo.length; grupo.forEach(function(c){ log('✖ '+c+' — API HTTP '+r.status); }); feito+=grupo.length; setBar(feito/total); log('   ↳ '+et); await sleep(PAUSA); continue; }
-          var j=await r.json(); alertas=Array.isArray(j)?j:(j.content||j.items||j.data||[]);
-        }catch(e){ erros+=grupo.length; grupo.forEach(function(c){ log('✖ '+c+' — '+(e.message||e)); }); feito+=grupo.length; setBar(feito/total); await sleep(PAUSA); continue; }
-        var achados={}; alertas.forEach(function(a){ if(a&&a.id!=null) achados[String(a.id)]=a; });
-
-        for(var k=0; k<grupo.length && !window.__harpiaAlertasCancel; k++){
-          var cod=grupo[k], g=porCod[cod], a=achados[cod];
-          if(!a){ naoAchou++; log('– '+cod+' — não encontrado no HARPIA'); feito++; setBar(feito/total); continue; }
-          var body={}; var fezA=false, fezC='';
+      // 4) por cidade: busca alertas, casa pontos, grava ÁREA na hora
+      var hoje=hojeISO();
+      var feitasCid=0, areaOK=0, naoCasou=0, erros=0, matches=[]; // matches p/ fase croqui
+      for(var ci=0; ci<cityIds.length && !window.__harpiaAlertasCancel; ci++){
+        var cid=cityIds[ci], pts=porCidade[cid], lista;
+        try{ lista=await buscaCidade(tok, Number(cid), hoje); }
+        catch(e){ if(e&&e.expirou){ setMsg('⚠️ Sessão expirada no meio. Recarregue o HARPIA logado e rode de novo — o que entrou fica salvo.'); break; } erros+=pts.length; feitasCid++; setBar(feitasCid/cityIds.length); await sleep(PAUSA); continue; }
+        for(var pi=0; pi<pts.length && !window.__harpiaAlertasCancel; pi++){
+          var p=pts[pi];
           try{
-            var geom=a.geoJsonGeometry||a.geometry;
-            if(geom&&geom.coordinates){ body.kml_content=wrapKml(cod, geom); fezA=true; }
-            if(g.needCroqui && a.urlScreen){
-              var cq=await croquiUrl(cod, a.urlScreen);
-              var base=(Array.isArray(g.anexos)?g.anexos:[]).filter(function(x){ return x && x.fonte!=='harpia'; });
-              base.unshift({ tipo:'arquivo', nome:'Croqui HARPIA '+cod, web_view_link:cq.url, link:cq.url, fonte:'harpia' });
-              body.anexos=base; fezC=cq.modo;
-            }
-            if(Object.keys(body).length){
-              var pr=await fetch(SB+'/rest/v1/mc_demandas?codigo=eq.'+encodeURIComponent(cod), {method:'PATCH', headers:Object.assign({'Content-Type':'application/json',Prefer:'return=minimal'}, H), body:JSON.stringify(body)});
-              if(!pr.ok){ var pt=(await pr.text()||'').slice(0,60); throw new Error('PATCH '+pr.status+' '+pt); }
-              if(fezA) areaOK++; if(fezC==='rehost') croOK++; if(fezC==='link') croLink++;
-              log('✔ '+cod+(fezA?' 🗺️área':'')+(fezC?(' 📄croqui'+(fezC==='link'?'(link)':'')):''));
-            } else { log('– '+cod+' — alerta sem polígono'); }
-          }catch(e){ erros++; log('✖ '+cod+' — '+(e.message||e)); }
-          feito++; setBar(feito/total);
-          setMsg('Importando… <b>'+feito+'/'+total+'</b>');
-          setStat('🗺️ áreas: '+areaOK+'  ·  📄 croquis: '+(croOK+croLink)+(naoAchou?('  ·  – sem alerta: '+naoAchou):'')+(erros?('  ·  ✖ erros: '+erros):''));
+            var m=casar(p.pt, p.codigo, lista);
+            if(!m){ naoCasou++; continue; }
+            var g=m.a.geoJsonGeometry||m.a.geometry;
+            var pr=await fetch(SB+'/rest/v1/mc_demandas?id=eq.'+encodeURIComponent(p.id), {method:'PATCH', headers:Object.assign({'Content-Type':'application/json',Prefer:'return=minimal'}, H), body:JSON.stringify({ kml_content:wrapKml(p.codigo, g) })});
+            if(!pr.ok){ var pt2=(await pr.text()||'').slice(0,50); throw new Error('PATCH '+pr.status+' '+pt2); }
+            areaOK++;
+            if(p.needCro && m.a.urlScreen!==undefined){ matches.push({ id:p.id, codigo:p.codigo, alertId:m.a.id, anexos:p.anexos }); }
+            log('✔ '+p.codigo+' 🗺️área ('+m.modo+(m.d?(' '+m.d+'m'):'')+') ← alerta '+m.a.id);
+          }catch(e){ erros++; log('✖ '+p.codigo+' — '+(e.message||e)); }
         }
-        await sleep(PAUSA);
+        feitasCid++; setBar(feitasCid/cityIds.length*0.8);
+        setMsg('Casando por município… <b>'+feitasCid+'/'+cityIds.length+'</b>');
+        setStat('🗺️ áreas: '+areaOK+'  ·  – sem casar: '+naoCasou+(erros?('  ·  ✖ '+erros):''));
+        lista=null; await sleep(PAUSA);
       }
-      if(window.__harpiaAlertasCancel) setMsg('⏹ Interrompido. O que foi importado está salvo.');
+
+      // 5) CROQUI: busca urlScreen dos alertas casados (em lote por id) e grava
+      var croOK=0, croLink=0;
+      var idsUnicos=[]; var vistos={}; matches.forEach(function(m){ if(!vistos[m.alertId]){ vistos[m.alertId]=true; idsUnicos.push(m.alertId); } });
+      if(matches.length && !window.__harpiaAlertasCancel){
+        setMsg('Trazendo croquis dos alertas casados…');
+        var urlById={};
+        for(var b=0;b<idsUnicos.length && !window.__harpiaAlertasCancel;b+=LOTE_CRO){
+          var ids=idsUnicos.slice(b,b+LOTE_CRO);
+          try{ var r=await fetch(API,{method:'POST',headers:{'Authorization':'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({idsAlerts:ids})});
+            if(r.ok){ var arr=await r.json(); if(!Array.isArray(arr))arr=arr.items||[]; arr.forEach(function(a){ if(a&&a.id!=null&&a.urlScreen) urlById[a.id]=a.urlScreen; }); }
+          }catch(e){}
+          await sleep(PAUSA);
+        }
+        for(var mi=0; mi<matches.length && !window.__harpiaAlertasCancel; mi++){
+          var mm=matches[mi]; var us=urlById[mm.alertId]; if(!us) continue;
+          try{
+            var cq=await croquiUrl(mm.codigo, us);
+            var base=(Array.isArray(mm.anexos)?mm.anexos:[]).filter(function(x){ return x && x.fonte!=='harpia'; });
+            base.unshift({ tipo:'arquivo', nome:'Croqui HARPIA '+mm.codigo, web_view_link:cq.url, link:cq.url, fonte:'harpia' });
+            var pr2=await fetch(SB+'/rest/v1/mc_demandas?id=eq.'+encodeURIComponent(mm.id), {method:'PATCH', headers:Object.assign({'Content-Type':'application/json',Prefer:'return=minimal'}, H), body:JSON.stringify({ anexos:base })});
+            if(pr2.ok){ if(cq.modo==='rehost')croOK++; else croLink++; }
+          }catch(e){}
+          setBar(0.8+0.2*(mi+1)/matches.length);
+          setMsg('Trazendo croquis… <b>'+(mi+1)+'/'+matches.length+'</b>');
+          setStat('🗺️ áreas: '+areaOK+'  ·  📄 croquis: '+(croOK+croLink)+'  ·  – sem casar: '+naoCasou);
+        }
+      }
+
+      if(window.__harpiaAlertasCancel) setMsg('⏹ Interrompido. O que entrou está salvo.');
       else {
-        setMsg('✅ <b>Concluído!</b> '+areaOK+' área(s) e '+(croOK+croLink)+' croqui(s). Volte ao painel e atualize (Ctrl+Shift+R).');
         setBar(1);
-        if(!areaOK && !croOK && !croLink){ log('⚠️ Nada foi importado. '+(naoAchou?('A API não achou '+naoAchou+' código(s). '):'')+(erros?(erros+' erro(s). '):'')+'Me mande este print.'); }
+        setMsg('✅ <b>Concluído!</b> '+areaOK+' área(s) e '+(croOK+croLink)+' croqui(s). '+naoCasou+' sem alerta no local. Volte ao painel e atualize (Ctrl+Shift+R).');
+        if(!areaOK){ log('⚠️ Nenhuma área casou. Pode ser que esses pontos não tenham alerta do HARPIA no local, ou a coordenada esteja distante. Me mande este print.'); }
       }
     }catch(e){ setMsg('❌ Erro: '+((e&&e.message)||e)); }
     finally{ window.__harpiaAlertasRodando=false; _depois(); }
