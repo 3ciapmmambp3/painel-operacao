@@ -144,7 +144,7 @@
       </div>
       <div class="totais" id="ab-totais"></div>
       <div class="tablewrap"><table>
-        <thead><tr><th>Data</th><th>VTR</th><th>Fonte</th><th>Comb.</th><th>Litros</th><th>Valor</th><th>Km rod.</th><th>Convênio/Doador</th><th>Comprov.</th><th>SIAD</th><th>Ações</th></tr></thead>
+        <thead><tr><th>Data</th><th>VTR</th><th>Fonte</th><th>Comb.</th><th>Litros</th><th>Valor</th><th>KM abast.</th><th>Km rod.</th><th>Convênio/Doador</th><th>Comprov.</th><th>SIAD</th><th>Ações</th></tr></thead>
         <tbody id="ab-tb"><tr><td colspan="11" class="empty">Carregando…</td></tr></tbody>
       </table></div>
     </div>
@@ -163,7 +163,7 @@
       <div class="mf"><label>Litros</label><input id="abm-litros" type="number" step="0.001"></div>
       <div class="mf"><label>Valor unitário (R$)</label><input id="abm-valor_unit" type="number" step="0.01"></div>
       <div class="mf"><label>Valor total (R$)</label><input id="abm-valor_total" type="number" step="0.01"></div>
-      <div class="mf"><label>Odômetro</label><input id="abm-odometro" type="number"></div>
+      <div class="mf"><label>KM do abastecimento</label><input id="abm-odometro" type="number"></div>
       <div class="mf"><label>Cidade</label><input id="abm-cidade"></div>
       <div class="mf"><label>Convênio</label><input id="abm-convenio" list="abm-convs"><datalist id="abm-convs"></datalist></div>
       <div class="mf"><label>Doador</label><input id="abm-doador"></div>
@@ -348,12 +348,13 @@ function _comprovCel(comps){
 }
 function abRender(){
   const tb=document.getElementById('ab-tb'); const lst=abLinhas();
-  if(!lst.length){ tb.innerHTML='<tr><td colspan="11" class="empty">Nenhum abastecimento.</td></tr>'; return; }
+  if(!lst.length){ tb.innerHTML='<tr><td colspan="12" class="empty">Nenhum abastecimento.</td></tr>'; return; }
   tb.innerHTML=lst.map(r=>{
     const dt=r.data_ficha?new Date(r.data_ficha).toLocaleDateString('pt-BR'):'—';
     const litros=r.litros!=null?(+r.litros).toLocaleString('pt-BR',{maximumFractionDigits:3}):'—';
     const valor=r.valor_total!=null?('R$ '+(+r.valor_total).toLocaleString('pt-BR',{minimumFractionDigits:2})):'—';
     const km=r.km_rodados!=null?(+r.km_rodados).toLocaleString('pt-BR'):'—';
+    const odo=(r.odometro!=null && String(r.odometro).trim()!=='') ? (isNaN(+r.odometro)?_re(r.odometro):(+r.odometro).toLocaleString('pt-BR')) : '—';
     const cd=[r.convenio,r.doador].filter(Boolean).join(' / ')||'—';
     // Todos os abastecimentos podem ser marcados como lançados no SIAD.
     const siad=`<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11px;${r.siad_lancado?'color:var(--success)':'color:#ffcc80'}"><input type="checkbox" ${r.siad_lancado?'checked':''} onchange="abSiad('${r.mov_id}',${r.idx},this.checked)">${r.siad_lancado?'Lançado':'Pendente'}</label>`;
@@ -361,7 +362,7 @@ function abRender(){
     return `<tr>
       <td>${dt}</td><td><b>${_re(r.prefixo)}</b></td><td>${_re(r.fonte||'—')}</td>
       <td>${_re(r.combustivel||'—')}</td><td class="km" style="color:var(--gold-light)">${litros}</td>
-      <td>${valor}</td><td>${km}</td><td>${_re(cd)}</td><td>${_comprovCel(r.comprovantes)}</td><td>${siad}</td><td>${acoes}</td>
+      <td>${valor}</td><td class="km">${odo}</td><td>${km}</td><td>${_re(cd)}</td><td>${_comprovCel(r.comprovantes)}</td><td>${siad}</td><td>${acoes}</td>
     </tr>`;
   }).join('');
 }
@@ -377,13 +378,14 @@ function abExportar(){
   if(typeof XLSX==='undefined'){ toast('Componente do Excel ainda carregando — tente de novo em 1s.'); return; }
   const mesRaw=document.getElementById('ab-mes').value;
   const mesNome=mesRaw===''?'Ano-todo':AB_MESES[(+mesRaw)-1], ano=document.getElementById('ab-ano').value;
-  const cols=['Data','VTR','Placa','Fonte','Tipo','Combustível','Litros','Valor total','Km rodados','Convênio','Doador','Vai p/ SIAD','Lançado no SIAD','Motorista','Grupamento','Comprovante'];
+  const cols=['Data','VTR','Placa','Fonte','Tipo','Combustível','Litros','Valor total','KM abastecimento','Km rodados','Convênio','Doador','Vai p/ SIAD','Lançado no SIAD','Motorista','Grupamento','Comprovante'];
   const aoa=[cols], links=[];   // links: {r,c,url} → vira hyperlink nativo no .xlsx
   lst.forEach((r,i)=>{
     const comps=(Array.isArray(r.comprovantes)?r.comprovantes:[]).filter(f=>f&&f.link);
     aoa.push([
       r.data_ficha?new Date(r.data_ficha).toLocaleDateString('pt-BR'):'', r.prefixo, r.placa, r.fonte, r.tipo,
-      r.combustivel, r.litros!=null?+r.litros:'', r.valor_total!=null?+r.valor_total:'', r.km_rodados!=null?+r.km_rodados:'',
+      r.combustivel, r.litros!=null?+r.litros:'', r.valor_total!=null?+r.valor_total:'',
+      (r.odometro!=null && String(r.odometro).trim()!=='')?(isNaN(+r.odometro)?r.odometro:+r.odometro):'', r.km_rodados!=null?+r.km_rodados:'',
       r.convenio, r.doador, r.vai_siad?'Sim':'Não', r.siad_lancado?'Sim':'Não', r.motorista_nome, _grafiaGP(r.gp_responsavel),
       comps.length?(comps.length===1?'Ver comprovante':`Ver comprovante (${comps.length})`):''
     ]);
