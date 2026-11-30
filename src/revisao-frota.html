@@ -23,6 +23,11 @@
   .tools label{font-size:11.5px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
   .badge{font-size:10px;font-weight:800;padding:2px 8px;border-radius:20px;background:var(--danger-bg);color:#ef9a9a;border:1px solid rgba(239,83,80,.4)}
   .tablewrap{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow-x:auto}
+  /* Coluna Defeito: limita a 4 linhas (evita linha gigante); "ver tudo" expande só aquela célula. */
+  .defcol{max-width:300px;vertical-align:top}
+  .def-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;line-height:1.4}
+  .def-clamp.open{-webkit-line-clamp:unset;display:block;max-height:60vh;overflow:auto}
+  .def-toggle{margin-top:4px;background:none;border:none;color:var(--gold-light);font-size:11px;cursor:pointer;padding:0;text-decoration:underline}
   table{width:100%;border-collapse:collapse;min-width:720px}
   th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-hint);font-weight:700;padding:11px 14px;border-bottom:1px solid var(--border);background:var(--bg-dark)}
   td{padding:11px 14px;border-bottom:1px solid var(--border);font-size:12.5px;vertical-align:middle}
@@ -471,7 +476,12 @@ function defRender(){
     const ende=d.endereco?_re(d.endereco):'—';
     // Serviços solicitados: lista embaixo do defeito.
     const servs=Array.isArray(d.servicos_solicitados)?d.servicos_solicitados:[];
-    const defCell=`${_re(d.defeito||'—')}${servs.length?`<br><span class="sub" style="font-size:10px;color:var(--text-hint)">🔧 ${servs.map(s=>_re(s)).join(', ')}</span>`:''}`;
+    const _defTxt=(d.defeito||'—'), _servStr=servs.length?servs.join(', '):'';
+    const _defInner=`${_re(_defTxt)}${servs.length?`<br><span class="sub" style="font-size:10px;color:var(--text-hint)">🔧 ${servs.map(s=>_re(s)).join(', ')}</span>`:''}`;
+    // Texto longo → limita a 4 linhas com "ver tudo" (clamp), p/ a linha não ficar gigante.
+    const defCell=((_defTxt.length+_servStr.length)>140)
+      ? `<div class="def-clamp">${_defInner}</div><button type="button" class="def-toggle" onclick="defToggle(this)">ver tudo ⌄</button>`
+      : _defInner;
     const resolvido=d.status==='resolvido';
     const btnResolver = resolvido
       ? '<span style="color:var(--success);font-size:11px;font-weight:700">✔ Resolvido</span>'
@@ -488,7 +498,7 @@ function defRender(){
     return `<tr${resolvido?' style="opacity:.55"':''}>
       <td>${dt}</td><td><b>${_re(d.prefixo)}</b></td><td style="white-space:nowrap">${lot}</td><td>${_re(d.tipo||'—')}</td><td>${urg}</td><td>${sit}</td>
       <td style="white-space:nowrap">${rec}</td>
-      <td style="max-width:260px">${defCell}</td><td>${impede}</td><td style="max-width:220px">${ende}</td>
+      <td class="defcol">${defCell}</td><td>${impede}</td><td style="max-width:220px;vertical-align:top">${ende}</td>
       <td>${_re(d.reportado_por_nome||'—')}</td><td>${orig}</td><td style="white-space:nowrap">${acao}</td>
     </tr>`;
   }).join('');
@@ -500,6 +510,12 @@ function defRender(){
         +`<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_DEF-1,PAGE_DEF===1)}<b style="color:var(--gold-light)">Página ${PAGE_DEF} de ${_totPag}</b>${_btn('Próxima ›',PAGE_DEF+1,PAGE_DEF===_totPag)}</span>`;
     }
   }
+}
+// Expande/recolhe a célula de Defeito (clamp de 4 linhas).
+function defToggle(btn){
+  const w=btn.previousElementSibling; if(!w) return;
+  const aberto=w.classList.toggle('open');
+  btn.textContent = aberto ? 'ver menos ⌃' : 'ver tudo ⌄';
 }
 async function defResolver(origem, ref){
   try{ await rpc('defeito_resolver',{p_token:S.token,p_origem:origem,p_ref:ref}); toast('Defeito resolvido.'); await defCarregar(); }
