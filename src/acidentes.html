@@ -91,6 +91,7 @@
         <thead><tr><th>Data</th><th>VTR</th><th>REDS</th><th>Odômetro</th><th>Vítimas</th><th>Perícia</th><th>Guincho</th><th>Motorista</th><th>Grupamento</th><th>Fotos</th><th>Ações</th></tr></thead>
         <tbody id="ac-tb"><tr><td colspan="11" class="empty">Carregando…</td></tr></tbody>
       </table></div>
+      <div id="ac-pager" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
     </div>
     <div class="noperm" id="noperm" style="display:none">Acesso restrito ao setor responsável (Aux P4) e ao Admin Geral.</div>
   </div>
@@ -207,11 +208,21 @@ function _fotosCel(fotos){
       +`<a href="${dl}" title="Baixar ${nome}" style="text-decoration:none;font-size:15px">⬇️</a></span>`;
   }).join('')+'</span>';
 }
+let PAGE_AC=1; const POR_PAGINA_AC=15; let _sigAc='';
+function irPaginaAc(p){ PAGE_AC=p; acRender(); try{ document.getElementById('ac-tb').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }
 function acRender(){
   const tb=document.getElementById('ac-tb'); acRenderTotais();
   const lst=acLinhas();
-  if(!lst.length){ tb.innerHTML='<tr><td colspan="11" class="empty">Nenhum acidente encontrado.</td></tr>'; return; }
-  tb.innerHTML=lst.map(a=>{
+  const pager=document.getElementById('ac-pager');
+  const gv=id=>((document.getElementById(id)||{}).value||'');
+  const _sig=[gv('ac-grup'),gv('ac-pel'),gv('ac-mes'),gv('ac-ano')].join('|');
+  if(_sig!==_sigAc){ PAGE_AC=1; _sigAc=_sig; }
+  if(!lst.length){ tb.innerHTML='<tr><td colspan="11" class="empty">Nenhum acidente encontrado.</td></tr>'; if(pager)pager.innerHTML=''; return; }
+  const _totPag=Math.ceil(lst.length/POR_PAGINA_AC);
+  if(PAGE_AC>_totPag)PAGE_AC=_totPag; if(PAGE_AC<1)PAGE_AC=1;
+  const _ini=(PAGE_AC-1)*POR_PAGINA_AC;
+  const pageRows=lst.slice(_ini,_ini+POR_PAGINA_AC);
+  tb.innerHTML=pageRows.map(a=>{
     const dt=a.data_ficha?new Date(a.data_ficha).toLocaleDateString('pt-BR'):'—';
     const odo=a.odometro?(+String(a.odometro).replace(/\D/g,'')||a.odometro).toLocaleString?.('pt-BR'):null;
     return `<tr>
@@ -231,6 +242,14 @@ function acRender(){
       </td>
     </tr>`;
   }).join('');
+  if(pager){
+    if(_totPag<=1){ pager.innerHTML=`<span>${lst.length} acidente(s)</span>`; }
+    else{
+      const _btn=(lbl,p,dis)=>`<button onclick="irPaginaAc(${p})" ${dis?'disabled':''} style="background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);border-radius:6px;padding:6px 12px;font-size:12px;cursor:${dis?'not-allowed':'pointer'};opacity:${dis?'.5':'1'}">${lbl}</button>`;
+      pager.innerHTML=`<span>${lst.length} acidente(s) · mostrando ${_ini+1}–${Math.min(_ini+POR_PAGINA_AC,lst.length)}</span>`
+        +`<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_AC-1,PAGE_AC===1)}<b style="color:var(--gold-light)">Página ${PAGE_AC} de ${_totPag}</b>${_btn('Próxima ›',PAGE_AC+1,PAGE_AC===_totPag)}</span>`;
+    }
+  }
 }
 function acExportar(){
   if(!acLinhas().length){ toast('Nada para exportar.'); return; }
