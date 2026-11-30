@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Croqui MC — 3ª Cia PM MAmb</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{ --ink:#12201a; --line:#2f5e45; --gold:#8a6d00; }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; background:#e9edf0; color:#12201a; font:13px/1.45 Arial,Helvetica,sans-serif; }
+  .wrap{ max-width:1180px; margin:0 auto; padding:14px; }
+  .bar{ display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+  .bar h1{ font-size:15px; margin:0; color:#15412c; }
+  .btn{ background:#1f6b45; color:#fff; border:0; border-radius:8px; padding:9px 16px; font-weight:800; font-size:13px; cursor:pointer; }
+  .btn.sec{ background:#fff; color:#15412c; border:1px solid #cdd7d0; }
+  .sheet{ background:#fff; border:1px solid #cdd7d0; border-radius:10px; overflow:hidden; }
+  .head{ text-align:center; padding:9px 12px; border-bottom:1px solid #d8e0da; font-weight:800; font-size:14px; color:#12201a; }
+  .head small{ display:block; font-weight:600; color:#5a6b61; font-size:11px; }
+  .grid{ display:grid; grid-template-columns:1fr 310px; gap:0; }
+  #map{ width:100%; height:560px; background:#223; }
+  .side{ border-left:1px solid #e3e8e4; padding:12px 14px; display:flex; flex-direction:column; gap:10px; }
+  .legend{ font-size:11.5px; color:#333; }
+  .legend b{ color:#e03a34; }
+  .infobox{ border:1px solid #cdd7d0; border-radius:8px; }
+  .infobox .t{ background:#15412c; color:#fff; font-weight:800; padding:6px 10px; font-size:12px; }
+  .infobox table{ width:100%; border-collapse:collapse; }
+  .infobox td{ padding:5px 10px; vertical-align:top; border-top:1px solid #eef1ee; font-size:12px; }
+  .infobox td.k{ color:#5a6b61; width:40%; font-weight:700; }
+  .mini{ height:120px; border:1px solid #cdd7d0; border-radius:8px; }
+  .foot{ display:flex; justify-content:space-between; align-items:center; padding:7px 12px; border-top:1px solid #d8e0da; font-size:10.5px; color:#5a6b61; }
+  .msg{ padding:30px; text-align:center; color:#5a6b61; }
+  @media print{
+    @page{ size:A4 landscape; margin:8mm; }
+    html,body{ background:#fff; }
+    .wrap{ max-width:none; padding:0; }
+    .bar{ display:none; }
+    .sheet{ border:1px solid #333; border-radius:0; }
+    #map{ height:150mm; }
+    .leaflet-control-zoom,.leaflet-control-layers{ display:none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <h1>🗺️ Croqui do GEOCOD</h1>
+    <button class="btn" onclick="window.print()">🖨️ Imprimir / Salvar PDF</button>
+    <button class="btn sec" onclick="window.close()">Fechar</button>
+    <span id="hint" style="font-size:11.5px;color:#5a6b61"></span>
+  </div>
+  <div class="sheet" id="sheet">
+    <div class="msg" id="msg">Carregando croqui…</div>
+  </div>
+</div>
+<script>
+const SB='https://zrnbebjszwkmquzthjfa.supabase.co';
+const KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpybmJlYmpzendrbXF1enRoamZhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkzOTA4MzEsImV4cCI6MjA5NDk2NjgzMX0.di9t2SOCTLZ2uPFOnTOiy6srvt7GC5cdqenZZScXve4';
+const H={ apikey:KEY, Authorization:'Bearer '+KEY };
+const qs=new URLSearchParams(location.search);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function kmlPolys(kml){
+  const s=String(kml||''); const out=[];
+  (s.match(/<Polygon\b[\s\S]*?<\/Polygon>/gi)||[]).forEach(pg=>{
+    (pg.match(/<coordinates>([\s\S]*?)<\/coordinates>/gi)||[]).forEach(r=>{
+      const pts=r.replace(/<\/?coordinates>/gi,'').trim().split(/\s+/).map(tok=>{
+        const a=tok.split(','); const lo=parseFloat(a[0]), la=parseFloat(a[1]);
+        return (isFinite(la)&&isFinite(lo))?[la,lo]:null;
+      }).filter(Boolean);
+      if(pts.length>=3) out.push(pts);
+    });
+  });
+  return out;
+}
+// área (ha) por shoelace, projetando lat/lon em metros no local
+function areaHa(rings){
+  let tot=0;
+  rings.forEach(r=>{
+    if(r.length<3) return;
+    const lat0=r.reduce((s,p)=>s+p[0],0)/r.length;
+    const mx=111320*Math.cos(lat0*Math.PI/180), my=110540;
+    let a=0; for(let i=0,j=r.length-1;i<r.length;j=i++){ const xi=r[i][1]*mx, yi=r[i][0]*my, xj=r[j][1]*mx, yj=r[j][0]*my; a+=(xj*yi-xi*yj); }
+    tot+=Math.abs(a)/2;
+  });
+  return tot/10000;
+}
+function centro(rings){
+  let sx=0,sy=0,n=0; rings.forEach(r=>r.forEach(p=>{ sy+=p[0]; sx+=p[1]; n++; }));
+  return n?[sy/n,sx/n]:null;
+}
+
+async function carregar(){
+  const msg=document.getElementById('msg');
+  let filtro='';
+  if(qs.get('id')) filtro='id=eq.'+encodeURIComponent(qs.get('id'));
+  else if(qs.get('codigo')) filtro='codigo=eq.'+encodeURIComponent(qs.get('codigo'));
+  else { msg.textContent='Falta o parâmetro ?id= ou ?codigo='; return; }
+  let d;
+  try{
+    const r=await fetch(SB+'/rest/v1/mc_demandas?select=codigo,municipio,coord_x,coord_y,data_gerada,operacao,grupamento_completo,fracao_responsavel,hectares,bioma,kml_content&'+filtro+'&limit=1',{headers:H});
+    const j=await r.json(); d=j&&j[0];
+  }catch(e){}
+  if(!d){ msg.textContent='Ponto não encontrado.'; return; }
+
+  const rings=kmlPolys(d.kml_content);
+  const ctr = rings.length?centro(rings):[parseFloat(d.coord_y),parseFloat(d.coord_x)];
+  const lat=parseFloat(d.coord_y), lon=parseFloat(d.coord_x);
+  const ha = rings.length?areaHa(rings):(parseFloat(d.hectares)||null);
+  const frac = d.grupamento_completo||d.fracao_responsavel||'';
+  const dataBR = d.data_gerada ? String(d.data_gerada).split('-').reverse().join('/') : '—';
+
+  const rows=[
+    ['GEOCOD / ID', d.codigo||'—'],
+    ['Município', (d.municipio||'—')],
+    ['Área', ha!=null ? (ha.toFixed(4).replace('.',',')+' ha') : '—'],
+    ['Coordenadas', (isFinite(lat)&&isFinite(lon)) ? (lat.toFixed(6).replace('.',',')+'  /  '+lon.toFixed(6).replace('.',',')) : '—'],
+    ['Bioma', d.bioma||'—'],
+    ['Data', dataBR],
+    ['Operação', d.operacao||'—'],
+    ['Responsável', frac||'—']
+  ];
+
+  document.getElementById('sheet').innerHTML=
+    '<div class="head">Detecção de Desmatamento — Monitoramento Contínuo'
+      +'<small>3ª Cia PM Meio Ambiente · GEOCOD '+esc(d.codigo||'')+' · '+esc(d.municipio||'')+'</small></div>'
+    +'<div class="grid">'
+      +'<div id="map"></div>'
+      +'<div class="side">'
+        +'<div class="legend"><b>▬</b> Área do alerta (desmatamento) · satélite Esri World Imagery</div>'
+        +'<div class="infobox"><div class="t">Informações</div><table>'
+          +rows.map(r=>'<tr><td class="k">'+esc(r[0])+'</td><td>'+esc(String(r[1]))+'</td></tr>').join('')
+        +'</table></div>'
+        +'<div class="infobox"><div class="t">Localização</div><div id="mini" class="mini"></div></div>'
+      +'</div>'
+    +'</div>'
+    +'<div class="foot"><span>Sistema de Ref.: EPSG:4674 — SIRGAS 2000 · Base: Esri / OpenStreetMap</span><span>3ª Cia PM MAmb — Painel de Operações</span></div>';
+
+  // mapa principal (satélite, ampliado no polígono)
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:18,attribution:'Tiles &copy; Esri'});
+  const ruas=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'});
+  const map=L.map('map',{zoomControl:true,attributionControl:false}).setView(ctr||[-18,-44], 14);
+  sat.addTo(map); L.control.layers({'Satélite':sat,'Ruas':ruas},null,{collapsed:true}).addTo(map); L.control.scale({imperial:false}).addTo(map);
+  let poly=null;
+  if(rings.length){ poly=L.polygon(rings,{color:'#e03a34',weight:3,fillColor:'#e03a34',fillOpacity:.18}).addTo(map);
+    try{ map.fitBounds(poly.getBounds().pad(0.6),{maxZoom:17}); }catch(e){} }
+  else if(isFinite(lat)&&isFinite(lon)){ L.circleMarker([lat,lon],{radius:8,color:'#fff',weight:2,fillColor:'#e03a34',fillOpacity:1}).addTo(map); map.setView([lat,lon],15); }
+  setTimeout(()=>map.invalidateSize(),200);
+
+  // mini-mapa de contexto (ruas, mais afastado)
+  if(ctr){
+    const mini=L.map('mini',{zoomControl:false,attributionControl:false,dragging:false,scrollWheelZoom:false,doubleClickZoom:false}).setView(ctr,10);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(mini);
+    L.circleMarker(ctr,{radius:6,color:'#fff',weight:2,fillColor:'#e03a34',fillOpacity:1}).addTo(mini);
+    setTimeout(()=>mini.invalidateSize(),250);
+  }
+  document.getElementById('hint').textContent='Ajuste o zoom se quiser, depois clique em Imprimir.';
+}
+carregar();
+</script>
+</body>
+</html>

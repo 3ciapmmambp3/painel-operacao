@@ -315,14 +315,22 @@ const byId = id => DADOS.find(x=>String(x.id)===String(id));
 // Anexo (gaveta): pasta (vários arquivos) × arquivo único (PDF do croqui).
 function anxHtml(a){
   const isPasta = a && a.tipo==='pasta';
+  const isHarpia = a && a.fonte==='harpia';
+  const url = a.web_view_link||a.link||'#';
   const icon = isPasta
     ? '<svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
     : '<svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
-  const sub = isPasta ? `Pasta no Drive · ${a.qtd||0} arquivo(s)` : 'Google Drive · croqui MC';
+  const sub = isPasta ? `Pasta no Drive · ${a.qtd||0} arquivo(s)` : (isHarpia ? 'HARPIA · croqui antes/depois' : 'Google Drive · croqui MC');
   const btn = isPasta ? 'Abrir pasta' : 'Abrir';
-  const nome = a.nome || (isPasta ? 'Documentos anexados' : 'croqui.pdf');
+  const nome = a.nome || (isPasta ? 'Documentos anexados' : (isHarpia ? 'Croqui HARPIA' : 'croqui.pdf'));
+  // Croqui HARPIA = PNG no nosso Storage → oferece baixar (força download p/ imprimir)
+  let extra = '';
+  if (isHarpia && /\/storage\/v1\/object\/public\//.test(url)) {
+    const dl = url + (url.indexOf('?')>=0?'&':'?') + 'download=' + encodeURIComponent(String(nome).replace(/[\\/:*?"<>|]/g,'-')+'.png');
+    extra = `<a class="anxbtn" href="${dl}" title="Baixar a imagem do croqui (PNG) para imprimir">⬇️ Baixar</a>`;
+  }
   return `<div class="anxitem">${icon}<div class="m"><b>${nome}</b><small>${sub}</small></div>`+
-         `<a class="anxbtn" href="${a.web_view_link||a.link||'#'}" target="_blank" rel="noopener">${btn}</a></div>`;
+         `<a class="anxbtn" href="${url}" target="_blank" rel="noopener">${btn}</a>${extra}</div>`;
 }
 function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
 
@@ -1056,6 +1064,12 @@ function abrir(d){
       `<div class="m"><b>KML do GEOCOD ${d.codigo}</b><small>Gerado individualmente · abre no Google Earth</small></div>`+
       `<button class="anxbtn" onclick="baixarKml('${d.id}')">Baixar KML</button></div>`
     : '';
+  const temGeo = d.tem_kml || (isFinite(parseFloat(d.coord_y)) && isFinite(parseFloat(d.coord_x)));
+  const croquiBtn = temGeo
+    ? `<div class="anxitem"><svg class="ic" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M6 14h12v7H6z"/></svg>`+
+      `<div class="m"><b>Croqui do GEOCOD ${d.codigo||''}</b><small>Polígono no satélite + informações · imprimível</small></div>`+
+      `<button class="anxbtn" onclick="window.open('croqui-mc.html?id='+encodeURIComponent('${d.id}'),'_blank')" title="Abrir croqui imprimível (satélite + caixa de informações).">🖨️ Croqui</button></div>`
+    : '';
   document.getElementById('d-body').innerHTML =
     `<div class="grpline"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
        <span style="flex:1"><b>Grupamento responsável:</b> ${_fracLabel(d)}</span></div>`+
@@ -1078,6 +1092,7 @@ function abrir(d){
       (anexos.length ? anexos.map(anxHtml).join('')
        : `<div class="rs">Croqui (PDF) não localizado no Drive para este GEOCOD.</div>`)+
       kmlBtn+
+      croquiBtn+
     `</div>`+
     comoChegar+
     carSec+
@@ -2112,6 +2127,7 @@ function _abrirMapaUC(d, la, lo, feats){
       `<button class="anxbtn" id="_ucFitMC" title="Enquadrar na área do GEOCOD (zoom perto do ponto).">🔲 Área do MC</button>`+
       (nomes.length?`<button class="anxbtn" id="_ucFitUC" title="Enquadrar a Unidade de Conservação inteira.">🟢 Toda a UC</button>`:'')+
       (carGeoms.length?`<button class="anxbtn" id="_ucFitCar" title="Enquadrar o imóvel rural (CAR) inteiro.">🏠 Imóvel (CAR)</button>`:'')+
+      `<button class="anxbtn" onclick="window.open('croqui-mc.html?id='+encodeURIComponent('${d.id}'),'_blank')" title="Abrir o croqui imprimível deste GEOCOD (polígono ampliado no satélite + caixa de informações).">🖨️ Croqui</button>`+
       `<button id="_ucMpClose" title="Fechar" style="margin-left:auto;width:34px;height:34px;border-radius:8px;border:1px solid var(--border);background:var(--bg-input);color:var(--text-white);font-size:17px;font-weight:700;cursor:pointer;line-height:1;flex-shrink:0">✕</button>`+
     `</div>`+
     `<div style="padding:8px 16px;font-size:12.5px;color:var(--text-white);border-bottom:1px solid var(--border)">📍 GEOCOD <b>${_escH(d.codigo||'')}</b> ${nomes.length?('em: <b style="color:var(--danger)">'+_escH(nomes.join('  +  '))+'</b>'):'<span style="color:var(--success)">— fora de Unidade de Conservação</span>'}</div>`+
