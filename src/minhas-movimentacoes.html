@@ -282,6 +282,8 @@ function ehMinha(r){
 /* ── dados ────────────────────────────────────────────────────────────── */
 let ROWS = [];           // {r, mine, team}
 let FILTRO = 'todas';
+let _auxCarregado = false;   // equipes/pendências/postos: carregam 1x (não dependem da busca/período)
+let _buscaTimer = null;      // debounce da busca no servidor
 
 function fmtData(r){
   const d = r.inicio ? new Date(r.inicio) : (r.criado_em ? new Date(r.criado_em) : null);
@@ -345,7 +347,8 @@ function _addDiasISO(iso, n){
 // Filtro PostgREST por período, p/ a busca no servidor. Alarga ±1 dia (o recorte
 // exato por data LOCAL continua no render); assim nenhuma ficha de borda some por
 // causa do fuso. Fichas sem `inicio` caem pelo `criado_em`. Vazio = sem filtro.
-function _rangeServidorMov(){
+// Expressão INTERNA do período (sem o "&or="), p/ combinar com a busca no servidor.
+function _rangeInnerMov(){
   const de  = (document.getElementById('f-de') ||{}).value || '';
   const ate = (document.getElementById('f-ate')||{}).value || '';
   if (!de && !ate) return '';
@@ -353,7 +356,26 @@ function _rangeServidorMov(){
   const lte = ate ? `${_addDiasISO(ate, 1)}T23:59:59Z` : null;
   const ini = []; if (gte) ini.push(`inicio.gte.${gte}`); if (lte) ini.push(`inicio.lte.${lte}`);
   const cri = ['inicio.is.null']; if (gte) cri.push(`criado_em.gte.${gte}`); if (lte) cri.push(`criado_em.lte.${lte}`);
-  return `&or=(and(${ini.join(',')}),and(${cri.join(',')}))`;
+  return `or(and(${ini.join(',')}),and(${cri.join(',')}))`;
+}
+// Busca no SERVIDOR (prefixo/placa/motorista/local/grupamento) — assim digitar o
+// prefixo traz TODAS as fichas da viatura, não só as que vieram nas 500 recentes.
+function _buscaInnerMov(){
+  const q = (document.getElementById('busca').value||'').trim();
+  if (q.length < 2) return '';
+  const enc = encodeURIComponent(`*${q}*`);
+  return `or(prefixo.ilike.${enc},placa.ilike.${enc},motorista_nome.ilike.${enc},local_utilizacao.ilike.${enc},grupamento_completo.ilike.${enc})`;
+}
+// Combina período (só gestor) + busca (todos) num único filtro PostgREST.
+// Vazio = sem filtro de servidor → cai nas 500 recentes.
+function _filtroServidorMov(){
+  const parts = [];
+  const r = (typeof VE_CIA!=='undefined' && VE_CIA) ? _rangeInnerMov() : '';
+  const b = _buscaInnerMov();
+  if (r) parts.push(r);
+  if (b) parts.push(b);
+  if (!parts.length) return '';
+  return `&and=(${parts.join(',')})`;
 }
 // Busca TODAS as linhas de uma URL base, paginando de 1000 em 1000 (o PostgREST
 // corta cada resposta em 1000 linhas, mesmo com limit maior). Usado p/ o recorte
@@ -511,19 +533,22 @@ async function carregar(){
     // há ~2 mil fichas ativas e o servidor corta em 1000/resposta, então filtrar
     // mês antigo em cima das 500 recentes dava "nenhuma movimentação" mesmo
     // existindo (bug corrigido 2026-11-24).
-    const range = (typeof VE_CIA!=='undefined' && VE_CIA) ? _rangeServidorMov() : '';
-    const base = `${SB_AUTH_URL}/rest/v1/mov_viaturas?select=${cols}&ativo=eq.true${range}&order=criado_em.desc`;
+    const filtro = _filtroServidorMov();   // período (gestor) + busca (todos) → servidor
+    const base = `${SB_AUTH_URL}/rest/v1/mov_viaturas?select=${cols}&ativo=eq.true${filtro}&order=criado_em.desc`;
     let data;
-    if (range){
-      data = await _fetchTodasMov(base, H);   // período: TODAS as fichas da janela (paginado)
+    if (filtro){
+      data = await _fetchTodasMov(base, H);   // TODAS as fichas do filtro (paginado 1000 em 1000)
     } else {
       const res = await fetch(`${base}&limit=500`,{headers:H});
       if (!res.ok) throw new Error('HTTP '+res.status);
       data = await res.json();
     }
-    await carregarMinhasEquipesTTA();   // prepara os conjuntos da "equipe que comandei" (militar comum)
-    await carregarPendenciasComandante();   // fichas em que sou o comandante da equipe (ver + editar)
-    await carregarPostos();             // mapa matrícula→posto p/ prefixar o nome do motorista
+    if (!_auxCarregado){
+      await carregarMinhasEquipesTTA();   // prepara os conjuntos da "equipe que comandei" (militar comum)
+      await carregarPendenciasComandante();   // fichas em que sou o comandante da equipe (ver + editar)
+      await carregarPostos();             // mapa matrícula→posto p/ prefixar o nome do motorista
+      _auxCarregado = true;
+    }
     // Mantém TODAS as fichas ativas em memória (o recorte por chip é feito no render).
     // Não-gestor só enxerga mine/team; o gestor (Aux P4/Admin) tem o chip "Todas (gestão)".
     ROWS = (Array.isArray(data)?data:[]).map(r=>({ r, mine: ehMinha(r), team: daMinhaEquipe(r) }));
@@ -551,7 +576,14 @@ document.getElementById('chips').addEventListener('click', (ev)=>{
   FILTRO = c.dataset.f;
   render();
 });
-document.getElementById('busca').addEventListener('input', render);
+// Busca: filtra já o que está em memória (instantâneo) e, logo depois, vai ao
+// SERVIDOR trazer TODAS as fichas do termo (prefixo/placa/motorista/local) —
+// assim não fica preso às 500 fichas mais recentes.
+document.getElementById('busca').addEventListener('input', ()=>{
+  render();
+  clearTimeout(_buscaTimer);
+  _buscaTimer = setTimeout(carregar, 350);
+});
 
 carregar();
 </script>
