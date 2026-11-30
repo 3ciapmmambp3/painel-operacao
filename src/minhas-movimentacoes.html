@@ -140,6 +140,7 @@
             </tbody>
           </table>
         </div>
+        <div id="pager-mov" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
       </div>
     </div>
   </div>
@@ -284,6 +285,8 @@ let ROWS = [];           // {r, mine, team}
 let FILTRO = 'todas';
 let _auxCarregado = false;   // equipes/pendências/postos: carregam 1x (não dependem da busca/período)
 let _buscaTimer = null;      // debounce da busca no servidor
+let PAGE_MOV = 1; const POR_PAGINA_MOV = 15; let _sigMov = '';   // paginação (15/página)
+function irPaginaMov(p){ PAGE_MOV = p; render(); try{ document.getElementById('tbody').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }
 
 function fmtData(r){
   const d = r.inicio ? new Date(r.inicio) : (r.criado_em ? new Date(r.criado_em) : null);
@@ -422,9 +425,17 @@ function render(){
     return true;
   });
   const tb = document.getElementById('tbody');
+  const pager = document.getElementById('pager-mov');
   document.getElementById('cnt').textContent = lista.length + (lista.length===1?' ficha':' fichas');
-  if (!lista.length){ tb.innerHTML = `<tr><td colspan="7"><div class="empty">Nenhuma movimentação encontrada.</div></td></tr>`; return; }
-  tb.innerHTML = lista.map(x=>{
+  // volta p/ a 1ª página quando muda filtro/busca/escopo
+  const _sig = [FILTRO, q, fp, fg, fde, fate].join('|');
+  if (_sig!==_sigMov){ PAGE_MOV=1; _sigMov=_sig; }
+  if (!lista.length){ tb.innerHTML = `<tr><td colspan="7"><div class="empty">Nenhuma movimentação encontrada.</div></td></tr>`; if(pager) pager.innerHTML=''; return; }
+  const _totPag = Math.ceil(lista.length/POR_PAGINA_MOV);
+  if (PAGE_MOV>_totPag) PAGE_MOV=_totPag; if (PAGE_MOV<1) PAGE_MOV=1;
+  const _ini = (PAGE_MOV-1)*POR_PAGINA_MOV;
+  const pageRows = lista.slice(_ini, _ini+POR_PAGINA_MOV);
+  tb.innerHTML = pageRows.map(x=>{
     const r=x.r;
     const flags=[];
     // Para o gestor (Aux P4/Admin) os badges são clicáveis e abrem o controle respectivo.
@@ -447,6 +458,14 @@ function render(){
       <td>${acoesCell(x)}</td>
     </tr>`;
   }).join('');
+  if (pager){
+    if (_totPag<=1){ pager.innerHTML = `<span>${lista.length} ${lista.length===1?'ficha':'fichas'}</span>`; }
+    else {
+      const _btn=(lbl,p,dis)=>`<button onclick="irPaginaMov(${p})" ${dis?'disabled':''} style="background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);border-radius:6px;padding:6px 12px;font-size:12px;cursor:${dis?'not-allowed':'pointer'};opacity:${dis?'.5':'1'}">${lbl}</button>`;
+      pager.innerHTML = `<span>${lista.length} fichas · mostrando ${_ini+1}–${Math.min(_ini+POR_PAGINA_MOV,lista.length)}</span>`
+        + `<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_MOV-1,PAGE_MOV===1)}<b style="color:var(--gold-light)">Página ${PAGE_MOV} de ${_totPag}</b>${_btn('Próxima ›',PAGE_MOV+1,PAGE_MOV===_totPag)}</span>`;
+    }
+  }
 }
 
 /* ── Ações por ficha: Ver/Imprimir (todos), Editar (motorista mesmo dia /

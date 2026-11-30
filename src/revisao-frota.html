@@ -90,6 +90,7 @@
           <thead><tr><th>Prefixo</th><th>Placa</th><th>Km atual</th><th>Próx. revisão (km)</th><th>Faltam</th><th>Status</th><th>Ações</th></tr></thead>
           <tbody id="rev-tb"><tr><td colspan="7" class="empty">Carregando…</td></tr></tbody>
         </table></div>
+        <div id="rev-pager" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
       </div>
 
       <div class="rf-pane" id="pane-def">
@@ -104,6 +105,7 @@
           <thead><tr><th>Data</th><th>VTR</th><th>Lotação VTR</th><th>Tipo</th><th>Urgência</th><th>Situação</th><th>Recurso</th><th>Defeito</th><th>Impede uso</th><th>Endereço (imobilizada)</th><th>Reportado por</th><th>Origem</th><th>Ações</th></tr></thead>
           <tbody id="def-tb"><tr><td colspan="13" class="empty">Carregando…</td></tr></tbody>
         </table></div>
+        <div id="def-pager" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
       </div>
     </div>
     <div class="noperm" id="noperm" style="display:none">Faça login para acessar.</div>
@@ -246,6 +248,8 @@ function revPelChange(){
   if(sel){ sel.innerHTML='<option value="">Todos os grupamentos</option>'+FrotaGrup.options(selP?selP.value:''); sel.value=''; }
   revRender();
 }
+let PAGE_REV=1; const POR_PAGINA_REV=15; let _sigRev='';
+function irPaginaRev(p){ PAGE_REV=p; revRender(); try{ document.getElementById('rev-tb').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }
 function revRender(){
   const q=(document.getElementById('rev-busca').value||'').toLowerCase().trim();
   const fg=((document.getElementById('rev-grup')||{}).value||'');
@@ -259,8 +263,15 @@ function revRender(){
     return true;
   });
   const tb=document.getElementById('rev-tb');
-  if(!lst.length){ tb.innerHTML='<tr><td colspan="7" class="empty">Nenhuma viatura.</td></tr>'; return; }
-  tb.innerHTML = lst.map(r=>{
+  const pager=document.getElementById('rev-pager');
+  const _sig=[q,fg,fp,soAlerta].join('|');
+  if(_sig!==_sigRev){ PAGE_REV=1; _sigRev=_sig; }
+  if(!lst.length){ tb.innerHTML='<tr><td colspan="7" class="empty">Nenhuma viatura.</td></tr>'; if(pager)pager.innerHTML=''; return; }
+  const _totPag=Math.ceil(lst.length/POR_PAGINA_REV);
+  if(PAGE_REV>_totPag)PAGE_REV=_totPag; if(PAGE_REV<1)PAGE_REV=1;
+  const _ini=(PAGE_REV-1)*POR_PAGINA_REV;
+  const pageRows=lst.slice(_ini,_ini+POR_PAGINA_REV);
+  tb.innerHTML = pageRows.map(r=>{
     const st=REV_ST[r.status]||REV_ST.sem_cadastro;
     const falta = (r.km_faltando==null) ? '—' : (r.km_faltando<=0 ? `${Math.abs(r.km_faltando).toLocaleString('pt-BR')} km passou` : `${r.km_faltando.toLocaleString('pt-BR')} km`);
     const kmAtual = r.km_atual==null ? '—' : r.km_atual.toLocaleString('pt-BR');
@@ -281,6 +292,14 @@ function revRender(){
       <td style="white-space:nowrap">${acoes}</td>
     </tr>`;
   }).join('');
+  if(pager){
+    if(_totPag<=1){ pager.innerHTML=`<span>${lst.length} viatura(s)</span>`; }
+    else{
+      const _btn=(lbl,p,dis)=>`<button onclick="irPaginaRev(${p})" ${dis?'disabled':''} style="background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);border-radius:6px;padding:6px 12px;font-size:12px;cursor:${dis?'not-allowed':'pointer'};opacity:${dis?'.5':'1'}">${lbl}</button>`;
+      pager.innerHTML=`<span>${lst.length} viatura(s) · mostrando ${_ini+1}–${Math.min(_ini+POR_PAGINA_REV,lst.length)}</span>`
+        +`<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_REV-1,PAGE_REV===1)}<b style="color:var(--gold-light)">Página ${PAGE_REV} de ${_totPag}</b>${_btn('Próxima ›',PAGE_REV+1,PAGE_REV===_totPag)}</span>`;
+    }
+  }
 }
 async function revSalvar(prefixo){
   const el=document.getElementById('rev-km-'+prefixo); const km=el && el.value!==''?+el.value:null;
@@ -421,11 +440,21 @@ function defLinhas(){
     return true;
   });
 }
+let PAGE_DEF=1; const POR_PAGINA_DEF=15; let _sigDef='';
+function irPaginaDef(p){ PAGE_DEF=p; defRender(); try{ document.getElementById('def-tb').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }
 function defRender(){
   const lst=defLinhas();
   const tb=document.getElementById('def-tb');
-  if(!lst.length){ tb.innerHTML='<tr><td colspan="13" class="empty">Nenhum defeito reportado.</td></tr>'; return; }
-  tb.innerHTML=lst.map(d=>{
+  const pager=document.getElementById('def-pager');
+  const gv=id=>((document.getElementById(id)||{}).value||'');
+  const _sig=[(document.getElementById('def-so-abertos')||{}).checked,gv('def-pel'),gv('def-grup')].join('|');
+  if(_sig!==_sigDef){ PAGE_DEF=1; _sigDef=_sig; }
+  if(!lst.length){ tb.innerHTML='<tr><td colspan="13" class="empty">Nenhum defeito reportado.</td></tr>'; if(pager)pager.innerHTML=''; return; }
+  const _totPag=Math.ceil(lst.length/POR_PAGINA_DEF);
+  if(PAGE_DEF>_totPag)PAGE_DEF=_totPag; if(PAGE_DEF<1)PAGE_DEF=1;
+  const _ini=(PAGE_DEF-1)*POR_PAGINA_DEF;
+  const pageRows=lst.slice(_ini,_ini+POR_PAGINA_DEF);
+  tb.innerHTML=pageRows.map(d=>{
     const dt=d.criado_em?new Date(d.criado_em).toLocaleDateString('pt-BR'):'—';
     const u=_urg[d.urgencia]||_urg.Baixa;
     const urg=d.urgencia?`<span style="font-size:9px;font-weight:800;padding:2px 8px;border-radius:20px;background:${u.bg};color:${u.c};border:1px solid ${u.b}">${_re(d.urgencia)}</span>`:'—';
@@ -463,6 +492,14 @@ function defRender(){
       <td>${_re(d.reportado_por_nome||'—')}</td><td>${orig}</td><td style="white-space:nowrap">${acao}</td>
     </tr>`;
   }).join('');
+  if(pager){
+    if(_totPag<=1){ pager.innerHTML=`<span>${lst.length} defeito(s)</span>`; }
+    else{
+      const _btn=(lbl,p,dis)=>`<button onclick="irPaginaDef(${p})" ${dis?'disabled':''} style="background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);border-radius:6px;padding:6px 12px;font-size:12px;cursor:${dis?'not-allowed':'pointer'};opacity:${dis?'.5':'1'}">${lbl}</button>`;
+      pager.innerHTML=`<span>${lst.length} defeito(s) · mostrando ${_ini+1}–${Math.min(_ini+POR_PAGINA_DEF,lst.length)}</span>`
+        +`<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_DEF-1,PAGE_DEF===1)}<b style="color:var(--gold-light)">Página ${PAGE_DEF} de ${_totPag}</b>${_btn('Próxima ›',PAGE_DEF+1,PAGE_DEF===_totPag)}</span>`;
+    }
+  }
 }
 async function defResolver(origem, ref){
   try{ await rpc('defeito_resolver',{p_token:S.token,p_origem:origem,p_ref:ref}); toast('Defeito resolvido.'); await defCarregar(); }

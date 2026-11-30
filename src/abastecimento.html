@@ -145,8 +145,9 @@
       <div class="totais" id="ab-totais"></div>
       <div class="tablewrap"><table>
         <thead><tr><th>Data</th><th>VTR</th><th>Fonte</th><th>Comb.</th><th>Litros</th><th>Valor</th><th>KM abast.</th><th>Km rod.</th><th>Convênio/Doador</th><th>Comprov.</th><th>SIAD</th><th>Ações</th></tr></thead>
-        <tbody id="ab-tb"><tr><td colspan="11" class="empty">Carregando…</td></tr></tbody>
+        <tbody id="ab-tb"><tr><td colspan="12" class="empty">Carregando…</td></tr></tbody>
       </table></div>
+      <div id="ab-pager" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
     </div>
     <div class="noperm" id="noperm" style="display:none">Acesso restrito ao setor responsável (Aux P4) e ao Admin Geral.</div>
   </div>
@@ -346,10 +347,20 @@ function _comprovCel(comps){
       +`<a href="${dl}" title="Baixar ${nome}" style="text-decoration:none;font-size:15px">⬇️</a></span>`;
   }).join('')+'</span>';
 }
+let PAGE_AB=1; const POR_PAGINA_AB=15; let _sigAb='';
+function irPaginaAb(p){ PAGE_AB=p; abRender(); try{ document.getElementById('ab-tb').scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} }
 function abRender(){
   const tb=document.getElementById('ab-tb'); const lst=abLinhas();
-  if(!lst.length){ tb.innerHTML='<tr><td colspan="12" class="empty">Nenhum abastecimento.</td></tr>'; return; }
-  tb.innerHTML=lst.map(r=>{
+  const pager=document.getElementById('ab-pager');
+  const gv=id=>((document.getElementById(id)||{}).value||'');
+  const _sig=[gv('ab-fonte-f'),gv('ab-grup'),gv('ab-pel'),(document.getElementById('ab-so-siad')||{}).checked,gv('ab-vtr-f')].join('|');
+  if(_sig!==_sigAb){ PAGE_AB=1; _sigAb=_sig; }
+  if(!lst.length){ tb.innerHTML='<tr><td colspan="12" class="empty">Nenhum abastecimento.</td></tr>'; if(pager)pager.innerHTML=''; return; }
+  const _totPag=Math.ceil(lst.length/POR_PAGINA_AB);
+  if(PAGE_AB>_totPag)PAGE_AB=_totPag; if(PAGE_AB<1)PAGE_AB=1;
+  const _ini=(PAGE_AB-1)*POR_PAGINA_AB;
+  const pageRows=lst.slice(_ini,_ini+POR_PAGINA_AB);
+  tb.innerHTML=pageRows.map(r=>{
     const dt=r.data_ficha?new Date(r.data_ficha).toLocaleDateString('pt-BR'):'—';
     const litros=r.litros!=null?(+r.litros).toLocaleString('pt-BR',{maximumFractionDigits:3}):'—';
     const valor=r.valor_total!=null?('R$ '+(+r.valor_total).toLocaleString('pt-BR',{minimumFractionDigits:2})):'—';
@@ -365,6 +376,14 @@ function abRender(){
       <td>${valor}</td><td class="km">${odo}</td><td>${km}</td><td>${_re(cd)}</td><td>${_comprovCel(r.comprovantes)}</td><td>${siad}</td><td>${acoes}</td>
     </tr>`;
   }).join('');
+  if(pager){
+    if(_totPag<=1){ pager.innerHTML=`<span>${lst.length} abastecimento(s)</span>`; }
+    else{
+      const _btn=(lbl,p,dis)=>`<button onclick="irPaginaAb(${p})" ${dis?'disabled':''} style="background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);border-radius:6px;padding:6px 12px;font-size:12px;cursor:${dis?'not-allowed':'pointer'};opacity:${dis?'.5':'1'}">${lbl}</button>`;
+      pager.innerHTML=`<span>${lst.length} abastecimento(s) · mostrando ${_ini+1}–${Math.min(_ini+POR_PAGINA_AB,lst.length)}</span>`
+        +`<span style="display:flex;gap:8px;align-items:center">${_btn('‹ Anterior',PAGE_AB-1,PAGE_AB===1)}<b style="color:var(--gold-light)">Página ${PAGE_AB} de ${_totPag}</b>${_btn('Próxima ›',PAGE_AB+1,PAGE_AB===_totPag)}</span>`;
+    }
+  }
 }
 async function abSiad(movId, idx, lancado){
   try{ await rpc('frota_siad_marcar',{p_token:S.token,p_mov_id:movId,p_idx:idx,p_lancado:lancado});
