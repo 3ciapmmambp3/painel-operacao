@@ -140,7 +140,8 @@
     // Permissões por item (MESMAS regras do secnav.js e das páginas — não afrouxar).
     const funcao = (sessao && sessao.funcao || '').toLowerCase().trim();
     const grup   = (sessao && sessao.grupamento_id || '').toUpperCase();
-    const podeGestP3       = funcao === 'aux p3' || nivel === 'admin_geral';
+    const podeGestP3       = funcao === 'aux p3' || nivel === 'admin_geral'
+      || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
     const podeGerenciarVtr = nivel === 'admin_geral' || funcao.indexOf('aux p4') === 0;
     const podeGerenciarTTA = nivel === 'admin_geral' || (funcao === 'aux p1' && grup === 'ADM');
     // Controle de Requisição Judicial: Aux P1 (qualquer GP), Admin Geral ou CMT da Cia.
