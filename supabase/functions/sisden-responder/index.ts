@@ -12,7 +12,8 @@
 //
 //  Candidatas = PENDENTES no SISDEN agora (status Encaminhada) ∩ banco com
 //  Nº GAIA(Ato)+Nº REDS ∩ respondida_sisden_em null. Exclui o histórico.
-//  Pra cada: detalhe→encaminhamento→travar→POST resposta(FormData, data=hoje)→
+//  Pra cada: detalhe→encaminhamento→travar→POST resposta(FormData, data=hoje,
+//  concluir=1 ⇒ CONCLUI e muda o status p/ "Retorno da área Técnica")→
 //  marca no banco (data_resposta_externa/FINALIZADA, como o botão do painel).
 //
 //  SECRETS: SISDEN_* (login), SISDEN_SERVIDOR_NOME, e RESPONDER_PIN (a senha
@@ -152,7 +153,11 @@ async function enviarResposta(token: string, f: Fonte, encId: number | string, t
   fd.append("status_do_ato", "undefined");
   fd.append("retorno", `<p>${texto}</p>`);
   fd.append("servidor_responsavel_nome", nome);
-  fd.append("status", "Retorno da área Técnica");
+  // CONCLUIR a resposta (= botão "Concluir resposta" do site), o que muda o status
+  // para "Retorno da área Técnica". Sem o campo `concluir=1` o SISDEN só salva
+  // RASCUNHO e o status fica em "Encaminhada" (o antigo `status="Retorno da área
+  // Técnica"` era ignorado). Confirmado pelo request real do site (2026-12-01).
+  fd.append("concluir", "1");
   const r = await fetch(`${HOST}${f.base}/backOffice/${f.recurso}/encaminhamentos/${encId}/resposta`, { method: "POST", headers: { "Authorization": `Bearer ${token}` }, body: fd }).catch(() => null);
   if (!r) return { ok: false, status: 0, erro: "sem resposta" };
   if (!r.ok) { const t = await r.text().catch(() => ""); return { ok: false, status: r.status, erro: t.slice(0, 200) }; }
