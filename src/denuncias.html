@@ -350,6 +350,31 @@ document.getElementById('hdr-sub').textContent = ABA_TODOS ? 'Controle de Demand
 
 const gpNum  = s => { const m=(s||'').match(/(\d+)\s*GP/i);  return m?+m[1]:null; };
 const pelNum = s => { const m=(s||'').match(/(\d+)\s*PEL/i); return m?+m[1]:null; };
+
+/* Grupamentos que COMPARTILHAM demandas (atendem um do outro) — MESMA regra do
+   Relatório de Serviço / Cartão (FRACOES_COMPARTILHADAS). Enquanto não há unificação
+   oficial, os militares de um enxergam as demandas do outro. Compara por
+   (nº GP, nº PEL, cidade). Reversível: basta esvaziar a lista. */
+const FRACOES_COMPARTILHADAS = [
+  ['1 GP / 4 PEL / 3 CIA PM MAMB / TEOFILO OTONI', '3 GP / 4 PEL / 3 CIA PM MAMB / ITAMBACURI'],
+];
+const _normGrpDem = s => String(s==null?'':s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
+function _fracaoKeyDem(s){
+  const parts=_normGrpDem(s).split('/').map(x=>x.trim());
+  const gp=((parts[0]||'').match(/\d+/)||[''])[0];
+  const pel=((parts[1]||'').match(/\d+/)||[''])[0];
+  const cidade=parts[parts.length-1]||'';
+  return gp+'|'+pel+'|'+cidade;
+}
+const _GRUPOS_COMPART_KEYS = FRACOES_COMPARTILHADAS.map(g=>g.map(_fracaoKeyDem));
+// Conjunto de chaves (gp|pel|cidade) que compartilham demandas com a fração dada
+// (inclui a própria). size>1 ⇒ há grupamento irmão.
+function _keysCompartDe(grupStr){
+  const k=_fracaoKeyDem(grupStr); const set=new Set([k]);
+  _GRUPOS_COMPART_KEYS.forEach(grp=>{ if(grp.includes(k)) grp.forEach(x=>set.add(x)); });
+  return set;
+}
+
 const nivel = S ? S.nivel_acesso : 'operacional';
 const isAdminTotal = nivel==='admin' || nivel==='admin_geral';
 const isAdminPel   = nivel==='admin_pelotao';
@@ -373,6 +398,14 @@ let filtro = 'todas';
   else {
     ALLOWED = GRUPOS.filter(g => g.gp===meuGp && g.pel===meuPel);
     if (!ALLOWED.length) ALLOWED = GRUPOS.filter(g => (S.grupamento_id||'').toUpperCase().includes(g.gpr.replace('GP ','')));
+    // Grupamentos irmãos (atendem um do outro, ex.: Teófilo Otoni ⇄ Itambacuri):
+    // soma ao escopo as demandas do(s) grupamento(s) que compartilham com o seu.
+    const _keys = _keysCompartDe(S.grupamento_id);
+    if (_keys.size > 1){
+      GRUPOS.forEach(g => {
+        if (_keys.has(_fracaoKeyDem(g.comp)) && !ALLOWED.includes(g)) ALLOWED.push(g);
+      });
+    }
   }
 
   montarSeletor(meuPel);

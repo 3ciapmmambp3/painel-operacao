@@ -290,6 +290,30 @@ const TIPO_LBL = Object.fromEntries(TIPOS.map(t=>[t.k,t.lbl]));
 const TIPO_COR = { nuden:'#66bb6a', ddu:'#42a5f5', ri:'#ffa726', emergencia:'#ef5350', mc:'#ab47bc', denuncia:'#26c6da', requisicao:'#d4af37' };
 
 let GRUPOS=[], ALLOWED=[], DADOS=[];
+
+/* Grupamentos que COMPARTILHAM demandas (atendem um do outro) — MESMA regra do
+   Relatório/Cartão (FRACOES_COMPARTILHADAS). Itambacuri ⇄ Teófilo Otoni enquanto
+   não há unificação oficial. Compara por (nº GP, nº PEL, cidade). Reversível. */
+const FRACOES_COMPARTILHADAS = [
+  ['1 GP / 4 PEL / 3 CIA PM MAMB / TEOFILO OTONI', '3 GP / 4 PEL / 3 CIA PM MAMB / ITAMBACURI'],
+];
+const _normGrpDem = s => String(s==null?'':s).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
+function _fracaoKeyDem(s){
+  const p=_normGrpDem(s).split('/').map(x=>x.trim());
+  const gp=((p[0]||'').match(/\d+/)||[''])[0], pel=((p[1]||'').match(/\d+/)||[''])[0], cidade=p[p.length-1]||'';
+  return gp+'|'+pel+'|'+cidade;
+}
+const _GRUPOS_COMPART_KEYS = FRACOES_COMPARTILHADAS.map(g=>g.map(_fracaoKeyDem));
+function _keysCompartDe(grupStr){
+  const k=_fracaoKeyDem(grupStr); const set=new Set([k]);
+  _GRUPOS_COMPART_KEYS.forEach(grp=>{ if(grp.includes(k)) grp.forEach(x=>set.add(x)); });
+  return set;
+}
+function _expandeEscopoCompart(S, GRUPOS, ALLOWED){
+  const keys=_keysCompartDe(S && S.grupamento_id);
+  if (keys.size>1) GRUPOS.forEach(g=>{ if(keys.has(_fracaoKeyDem(g.comp)) && !ALLOWED.includes(g)) ALLOWED.push(g); });
+  return ALLOWED;
+}
 let TIPOS_SEL = new Set();   // vazio = todos os tipos
 let STATUS = '';             // '' | 'atend' | 'pend' | 'atraso' (cards clicáveis)
 let MUNI_SEL = new Set();    // municípios selecionados (chave normalizada); vazio = todos
@@ -315,6 +339,7 @@ let MUNI2COMP = {};          // município normalizado -> grupamento_completo (v
   else {
     ALLOWED = GRUPOS.filter(g=>g.gp===meuGp && g.pel===meuPel);
     if (!ALLOWED.length) ALLOWED = GRUPOS.filter(g=>(S.grupamento_id||'').toUpperCase().includes(g.gpr.replace('GP ','')));
+    _expandeEscopoCompart(S, GRUPOS, ALLOWED);   // grupamentos irmãos (TO ⇄ Itambacuri)
   }
   if (GERIR) ALLOWED = GRUPOS.slice();
   montarTipos();
