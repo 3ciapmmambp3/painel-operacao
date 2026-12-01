@@ -2640,9 +2640,10 @@ document.addEventListener('click', () => {
           <th style="padding:9px 10px;font-weight:700;">Vinculado em</th>
           <th style="padding:9px 10px;font-weight:700;">Observação</th>
           <th style="padding:9px 10px;font-weight:700;">Relatório</th>
+          <th style="padding:9px 10px;font-weight:700;text-align:center;">Ação</th>
         </tr>
       </thead>
-      <tbody id="vr-tbody"><tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text-hint);">Carregando…</td></tr></tbody>
+      <tbody id="vr-tbody"><tr><td colspan="10" style="padding:20px;text-align:center;color:var(--text-hint);">Carregando…</td></tr></tbody>
     </table>
   </div>
 </div>
@@ -16771,9 +16772,9 @@ function _vrData(s){ const p=String(s||'').slice(0,10).split('-'); return (p.len
 function _vrDataHora(s){ if(!s) return '—'; const d=new Date(s); if(isNaN(d)) return _vrData(s); const z=n=>String(n).padStart(2,'0'); return `${z(d.getDate())}/${z(d.getMonth()+1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; }
 async function carregarVinculosRel(force){
   const tb=document.getElementById('vr-tbody'); if(!tb) return;
-  if(!_vrPodeVer()){ tb.innerHTML='<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--danger);">Sem permissão para ver esta aba.</td></tr>'; return; }
+  if(!_vrPodeVer()){ tb.innerHTML='<tr><td colspan="10" style="padding:20px;text-align:center;color:var(--danger);">Sem permissão para ver esta aba.</td></tr>'; return; }
   if(VR_DADOS.length && !force){ renderVinculosRel(); return; }
-  tb.innerHTML='<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text-hint);">Carregando…</td></tr>';
+  tb.innerHTML='<tr><td colspan="10" style="padding:20px;text-align:center;color:var(--text-hint);">Carregando…</td></tr>';
   try{
     const r=await fetch(`${SB_URL}/rest/v1/vinculo_crime_pendente?select=*&order=criado_em.desc`,{headers:{apikey:SB_KEY,Authorization:'Bearer '+SB_KEY}});
     VR_DADOS = r.ok ? (await r.json()) : [];
@@ -16801,7 +16802,8 @@ function renderVinculosRel(){
   const tot=VR_DADOS.length, vinc=VR_DADOS.filter(d=>d.status==='auto').length, pend=VR_DADOS.filter(d=>d.status==='pendente').length;
   const resumo=document.getElementById('vr-resumo');
   if(resumo) resumo.innerHTML=`Total: <b style="color:var(--text-white)">${tot}</b> · Vinculados: <b style="color:#66bb6a">${vinc}</b> · Pendentes: <b style="color:#ffa726">${pend}</b> · Exibindo: <b style="color:var(--text-white)">${rows.length}</b>`;
-  if(!rows.length){ tb.innerHTML='<tr><td colspan="9" style="padding:20px;text-align:center;color:var(--text-hint);">Nenhum vínculo encontrado.</td></tr>'; return; }
+  if(!rows.length){ tb.innerHTML='<tr><td colspan="10" style="padding:20px;text-align:center;color:var(--text-hint);">Nenhum vínculo encontrado.</td></tr>'; return; }
+  const podeExcluir=_vrPodeVer();
   tb.innerHTML=rows.map(d=>{
     /* window.open (_blank SEM noopener) copia o sessionStorage p/ a nova aba →
        mantém a sessão (o login fica só em sessionStorage). rel=noopener zeraria
@@ -16818,8 +16820,26 @@ function renderVinculosRel(){
       <td style="white-space:nowrap;">${_vrDataHora(d.vinculado_em)}</td>
       <td style="white-space:normal;max-width:220px;color:var(--text-hint)">${_vrEsc(d.observacao)||'—'}</td>
       <td>${verRel}</td>
+      <td style="text-align:center;">${podeExcluir && d.id ? `<span onclick="vrExcluir('${_vrEsc(d.id)}')" title="Excluir vínculo" style="color:var(--danger,#ef5350);font-weight:700;cursor:pointer;font-size:14px;padding:2px 6px;border-radius:5px;">🗑</span>` : '<span style="color:var(--text-hint)">—</span>'}</td>
     </tr>`;
   }).join('');
+}
+/* Exclui um vínculo — só Aux P3 / Admin Geral (o botão já é gated por _vrPodeVer,
+   e a RPC vinculo_crime_excluir (db/229) rebarra no backend). Quando o vínculo
+   está 'auto', a RPC também remove o REDS do array da operação/visita. */
+async function vrExcluir(id){
+  if(!_vrPodeVer()) return alert('Sem permissão para excluir.');
+  const d=VR_DADOS.find(x=>String(x.id)===String(id)); if(!d) return;
+  const extra = d.status==='auto'
+    ? `\n\n⚠ Este vínculo JÁ está efetivado — o crime (REDS ${d.crime_reds||'?'}) será REMOVIDO da ${d.tipo==='op'?'operação':'visita'}.`
+    : '';
+  if(!confirm(`Excluir este vínculo?\n\n• ${d.nome||'—'}\n• ${(VR_TIPO[d.tipo]||d.tipo)}: ${d.numero_proprio||'—'}\n• Crime: ${d.crime_reds||'—'}${extra}\n\nEsta ação não pode ser desfeita.`)) return;
+  try{
+    const r=await _sbRpc('vinculo_crime_excluir', { p_token: sessao.token, p_id: id });
+    if(r && r.ok===false) return alert('Não foi possível excluir:\n'+(r.erro||'erro desconhecido'));
+    VR_DADOS=VR_DADOS.filter(x=>String(x.id)!==String(id));
+    renderVinculosRel();
+  }catch(e){ console.warn('[vr-excluir]',e); alert('Erro ao excluir o vínculo. Tente recarregar (↻) e repetir.'); }
 }
 function exportarVinculosRelExcel(){
   if(typeof XLSX==='undefined') return alert('A biblioteca de Excel ainda está carregando — tente de novo em instantes.');
