@@ -838,8 +838,12 @@ function render(){
   const _nearN=(d,R)=>{const la=parseFloat(d.coord_y),lo=parseFloat(d.coord_x);if(!isFinite(la)||!isFinite(lo))return 0;const span=Math.ceil(R/111/_CELL)+1,ci=Math.floor(la/_CELL),cj=Math.floor(lo/_CELL);let n=0;for(let a=-span;a<=span;a++)for(let b=-span;b<=span;b++){const arr=_grid[(ci+a)+'_'+(cj+b)];if(!arr)continue;for(const p of arr){if(p.x===d)continue;if(_hav(la,lo,p.la,p.lo)<=R)n++;}}return n;};
   const _mkRow=(d,pin)=>{
     const pr=prazoInfo(d);
-    const temPdf=(d.anexos||[]).length>0;
-    // Croqui gerado (imprimível) como fallback quando NÃO há croqui no Drive:
+    // Botão Croqui da lista: prioridade = croqui do Drive (oficial MC) → senão o
+    // croqui gerado imprimível. O croqui HARPIA (antes/depois) NÃO entra aqui —
+    // fica só na gaveta de detalhe. Pasta é último recurso.
+    const anxCroqui = (d.anexos||[]).find(a => a && a.tipo!=='pasta' && a.fonte!=='harpia');   // PDF do Drive · croqui MC
+    const anxPasta  = (d.anexos||[]).find(a => a && a.tipo==='pasta');                           // pasta de documentos
+    // Croqui gerado (imprimível) = fallback quando não há croqui no Drive:
     // mesma condição do detalhe (tem KML ou coordenadas).
     const temGeoRow = d.tem_kml || (isFinite(parseFloat(d.coord_y)) && isFinite(parseFloat(d.coord_x)));
     const tr=document.createElement('tr'); tr.onclick=()=>abrir(d);
@@ -864,11 +868,13 @@ function render(){
       `<td><span class="pill ${sitCls(d.situacao)}">${SIT_LBL[d.situacao]||d.situacao}</span></td>`+
       `<td><span class="prazo ${pr.cls}">${pr.txt}</span></td>`+
       `<td><span style="display:inline-flex;gap:6px;align-items:center;flex-wrap:nowrap;white-space:nowrap">`+
-        `${temPdf
-            ? `<a class="anxbtn" href="${(d.anexos[0].web_view_link||d.anexos[0].link||'#')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir o croqui do Drive deste GEOCOD.">${d.anexos[0].tipo==='pasta'?'Pasta':'Croqui'}</a>`
-            : (temGeoRow ? `<a class="anxbtn" href="#" onclick="event.stopPropagation();window.open('croqui-mc.html?id='+encodeURIComponent('${d.id}'),'_blank');return false" title="Sem croqui no Drive — abre o croqui imprimível gerado (satélite + informações).">🖨️ Croqui</a>` : '')}`+
+        `${anxCroqui
+            ? `<a class="anxbtn" href="${(anxCroqui.web_view_link||anxCroqui.link||'#')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir o croqui do Drive (oficial MC) deste GEOCOD.">Croqui</a>`
+            : (temGeoRow
+                ? `<a class="anxbtn" href="#" onclick="event.stopPropagation();window.open('croqui-mc.html?id='+encodeURIComponent('${d.id}'),'_blank');return false" title="Sem croqui no Drive — abre o croqui imprimível gerado (satélite + informações).">🖨️ Croqui</a>`
+                : (anxPasta ? `<a class="anxbtn" href="${(anxPasta.web_view_link||anxPasta.link||'#')}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir a pasta de documentos no Drive.">Pasta</a>` : ''))}`+
         `${d.tem_kml?`<a class="anxbtn kml" href="#" onclick="event.stopPropagation();baixarKml('${d.id}');return false" title="Baixar o KML do GEOCOD — abre no Google Earth. Não depende de permissão do Drive.">KML</a>`:''}`+
-        `${(!temPdf && !temGeoRow)?'<span style="color:var(--text-hint)">—</span>':''}`+
+        `${(!anxCroqui && !temGeoRow && !anxPasta)?'<span style="color:var(--text-hint)">—</span>':''}`+
       `</span></td>`+
       `<td style="text-align:center">${Impresso.icone(d.codigo)}</td>`;
     tb.appendChild(tr);
