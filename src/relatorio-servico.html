@@ -5211,17 +5211,36 @@ async function marcarDemandasAtendidas(payload, situMap){
     // cujo rótulo começa pelo código (antes do "—") — cobre D######, protocolo
     // "2026.10.01.503…" e numérico do DDU; não mexe no fluxo do Cartão.
     const atendNomeCtrl = (b1['Comandante'] || '').trim() || equipeTxt || null;
+    // RPC de baixa EM LOTE por categoria (uma chamada p/ todos os códigos). Imune
+    // a travar no meio ou a fechar a página — era o que fazia um relatório com 25
+    // Monitoramentos (1 demanda + 24 "mesma resposta") baixar só os 2 primeiros.
+    // (db/225). Categoria sem lote cai no caminho item-a-item (agora em PARALELO).
+    const RPC_LOTE = { mc: 'mc_baixar_lote' };
+    // Espelhos da planilha (Apps Script): best-effort e LENTOS. Não entram mais no
+    // caminho crítico da baixa — são disparados em paralelo e aguardados no fim,
+    // com timeout, p/ um único que trave não segurar os demais.
+    const espelhoPromessas = [];
+    const _fetchComTimeout = (url, opts, ms) => {
+      const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const t = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+      return fetch(url, ctrl ? Object.assign({}, opts, { signal: ctrl.signal }) : opts)
+        .catch(()=>{}).finally(()=>{ if (t) clearTimeout(t); });
+    };
     const baixarControle = async (catId, rpc, fonteKey) => {
       try {
         const catLabel = (CATEGORIES.find(c => c.id === catId) || {}).label;
         const campo = _demandaLabelOf(catId);
         const bloco = catLabel ? payload.categorias.find(c => c.categoria === catLabel) : null;
         if (!catLabel || !campo || !bloco || !Array.isArray(bloco.itens)) return;
+        // 1) Coleta TODOS os itens finalizados com código de verdade (dedup por código).
+        const alvos = []; const vistos = new Set();
         for (const item of bloco.itens){
           if (_situacaoDoItem(situMap, catLabel, item) !== 'FINALIZADA') continue;
           const codigo = _stripAndamento(String(item[campo]||'')).split(/\s+—\s+/)[0].replace(/\s+/g,' ').trim();
           if (!codigo || !/\d{4,}/.test(codigo)) continue;   // sem código "de verdade" = não é nosso
-          const p_dados = {
+          if (vistos.has(codigo)) continue;                  // mesmo código 2x no relatório = baixa 1x
+          vistos.add(codigo);
+          alvos.push({
             codigo,
             data_atendimento: _normalizarDataResp(item['Data de Atendimento'] || item['Data da Fiscalização']),
             numero_reds: item['Nº REDS (BO/BOS/RAT)'] || null,
@@ -5231,21 +5250,45 @@ async function marcarDemandasAtendidas(payload, situMap){
             equipe: equipeTxt, viatura: viaturaTxt,               // mesma equipe/viatura do Bloco 1
             atendido_por_matricula: sess.matricula || null,
             atendido_por_nome: atendNomeCtrl
-          };
+          });
+        }
+        if (!alvos.length) return;
+
+        // 2) BAIXA item-a-item, porém em PARALELO (não em série) — um que trave
+        //    não impede os demais. Usada como fallback do lote também.
+        const baixarItemAItem = async () => {
+          await Promise.allSettled(alvos.map(async p_dados => {
+            try {
+              const _rb = await fetch(`${SB_AUTH_URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:H, body: JSON.stringify({ p_dados }) });
+              if (!_rb.ok){ falhasBaixa.push((catLabel||catId)+' '+p_dados.codigo); console.warn('[baixa '+catId+'] não baixou', p_dados.codigo, _rb.status); }
+            } catch(err){ falhasBaixa.push((catLabel||catId)+' '+p_dados.codigo); console.warn('[baixa '+catId+'] falha em', p_dados.codigo, err); }
+          }));
+        };
+
+        // 2b) Se houver RPC de LOTE p/ a categoria, baixa tudo numa chamada só.
+        const rpcLote = RPC_LOTE[catId];
+        if (rpcLote){
           try {
-            const _rb = await fetch(`${SB_AUTH_URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:H, body: JSON.stringify({ p_dados }) });
-            if (!_rb.ok){ falhasBaixa.push((catLabel||catId)+' '+codigo); console.warn('[baixa '+catId+'] não baixou', codigo, _rb.status); }
-          }
-          catch(err){ falhasBaixa.push((catLabel||catId)+' '+codigo); console.warn('[baixa '+catId+'] falha em', codigo, err); }
-          // Espelho na planilha (FTP/Emergência): escreve o atendimento de volta
-          // na aba via Web App AutomaçãoCastro. Best-effort, não bloqueia a baixa.
-          if (fonteKey && typeof AUTOMACAO_CASTRO_URL!=='undefined' && AUTOMACAO_CASTRO_URL){
-            try { await fetch(AUTOMACAO_CASTRO_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-              body: JSON.stringify({ action:'baixar', fonte:fonteKey, codigo, atendimento:{
-                data_atendimento:p_dados.data_atendimento, numero_reds:p_dados.numero_reds,
-                numero_gaia:p_dados.numero_gaia, status_atendimento:'RESPONDIDA' } }) }); }
-            catch(err){ console.warn('[espelho '+catId+']', err); }
-          }
+            const _rb = await fetch(`${SB_AUTH_URL}/rest/v1/rpc/${rpcLote}`, { method:'POST', headers:H, body: JSON.stringify({ p_dados: { itens: alvos } }) });
+            if (_rb.status === 404){ await baixarItemAItem(); }   // migração do lote (db/225) ainda não rodou
+            else if (!_rb.ok){ alvos.forEach(a => falhasBaixa.push((catLabel||catId)+' '+a.codigo)); console.warn('[baixa '+catId+'] lote falhou', _rb.status); }
+            else {
+              try { const r = await _rb.json(); (r && Array.isArray(r.nao_encontrados) ? r.nao_encontrados : []).forEach(c => falhasBaixa.push((catLabel||catId)+' '+c)); } catch(_){}
+            }
+          } catch(err){ console.warn('[baixa '+catId+'] lote erro, caindo p/ item-a-item', err); await baixarItemAItem(); }
+        } else {
+          await baixarItemAItem();
+        }
+
+        // 3) Espelho na planilha (RI/Emergência/MC): NÃO-bloqueante — enfileira os
+        //    disparos; são aguardados juntos no fim, com timeout.
+        if (fonteKey && typeof AUTOMACAO_CASTRO_URL!=='undefined' && AUTOMACAO_CASTRO_URL){
+          alvos.forEach(a => espelhoPromessas.push(_fetchComTimeout(AUTOMACAO_CASTRO_URL, {
+            method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+            body: JSON.stringify({ action:'baixar', fonte:fonteKey, codigo:a.codigo, atendimento:{
+              data_atendimento:a.data_atendimento, numero_reds:a.numero_reds,
+              numero_gaia:a.numero_gaia, status_atendimento:'RESPONDIDA' } })
+          }, 10000)));
         }
       } catch(err){ console.warn('[baixa '+catId+']', err); }
     };
@@ -5254,6 +5297,9 @@ async function marcarDemandasAtendidas(payload, situMap){
     await baixarControle('ftp', 'ri_baixar', 'RI');
     await baixarControle('emergencia', 'emergencia_baixar', 'EMERGENCIA');
     await baixarControle('mc', 'mc_baixar', 'MC');
+    // Espelhos (best-effort): aguarda todos juntos, mas nunca segura a baixa —
+    // cada um já tem timeout e a baixa no Supabase acima já está consolidada.
+    if (espelhoPromessas.length){ try { await Promise.allSettled(espelhoPromessas); } catch(_){} }
     if (falhasBaixa.length){
       console.warn('[baixa] não baixaram:', falhasBaixa);
       alert('⚠ Atenção: estas demandas foram marcadas como Finalizada mas NÃO baixaram automaticamente (confira o número no Controle de Demandas):\n\n• ' + falhasBaixa.join('\n• '));
