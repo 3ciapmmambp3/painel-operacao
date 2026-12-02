@@ -81,6 +81,7 @@
     p3: [
       {ic:'📄', t:'Relatório de Serviço', h:'meus-relatorios.html'},
       {ic:'📋', t:'Controle de Demandas', h:'denuncias.html'},
+      {ic:'🧾', t:'SRAI — Controle de Autos de Infração', h:'srai.html', req:'srai'},
       {ic:'🪪', t:'Cartão Programa', h:'cartao-programa.html'},
       {ic:'🛡️', t:'Operações POE', h:'painel.html?tab=operacoes'},
       {ic:'🌿', t:'Operações GDO Rural', h:'painel.html?tab=gdo-rural'},
@@ -148,8 +149,13 @@
     const podeReqJud = nivel === 'admin_geral'
       || /aux\s*p?\s*1/.test(funcao)
       || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
+    // Seção SRAI (Controle de Autos de Infração): função contém "SRAI",
+    // Admin Geral ou CMT da Cia. Espelha _srai_pode() do banco.
+    const podeSrai = nivel === 'admin_geral'
+      || /srai/.test(funcao)
+      || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
     // Um item com req:'x' só aparece quando canReq['x'] for verdadeiro.
-    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud };
+    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud, srai: podeSrai };
     const on = k => ativo===k ? ' active' : '';
 
     // Ícone pode ser um EMOJI ou um CAMINHO DE IMAGEM (ex.: assets/drone.png).
