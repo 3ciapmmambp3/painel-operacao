@@ -157,6 +157,32 @@
     <div class="orig" id="drw-orig"></div>
     <div class="notice">Ao completar <b>Data da Postagem</b> e <b>Data da Cientificação</b>, os militares do relatório de origem recebem automaticamente um aviso no Meu Dia para concluir os atos no GAIA — com o <b>arquivo de postagem</b> anexado aqui, se houver. O aviso é enviado <b>uma única vez</b>.</div>
 
+    <div class="hint" style="margin:-6px 0 12px">Os campos abaixo vieram do relatório de serviço — o SRAI pode <b>acrescentar ou corrigir</b>.</div>
+    <div class="fld">
+      <label>Tipo de Cientificação</label>
+      <select id="e-tipo">
+        <option value="">Selecione…</option>
+        <option>Cientificação imediata</option>
+        <option>Cientificação eletrônica com adesão prévia</option>
+        <option>Cientificação eletrônica sem adesão prévia</option>
+        <option>Cientificação por termo de ofício</option>
+      </select>
+    </div>
+    <div class="frow">
+      <div class="fld">
+        <label>Penalidade de Advertência?</label>
+        <select id="e-pen"><option value="">—</option><option>Sim</option><option>Não</option></select>
+      </div>
+      <div class="fld">
+        <label>Houve bens apreendidos?</label>
+        <select id="e-bens" onchange="onBens()"><option value="">—</option><option>Sim</option><option>Não</option></select>
+      </div>
+    </div>
+    <div class="fld" id="fld-bensdesc" style="display:none">
+      <label>Quais bens apreendidos?</label>
+      <textarea id="e-bensdesc" placeholder="Descrição dos bens apreendidos…"></textarea>
+    </div>
+
     <div class="fld">
       <label>Código de Postagem</label>
       <input id="e-codigo" placeholder="Ex.: YO123456789BR">
@@ -302,7 +328,7 @@ function render(){
   if(PAGINA>totPg) PAGINA=totPg;
   const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
   let html=`<table><thead><tr>
-    <th>Nº Auto</th><th>Data</th><th>Grupamento</th><th>REDS / Ato</th><th>Tipo de Cientificação</th><th>Bens Apreendidos</th><th>Militares</th><th>Cientificação</th><th>Status</th><th></th>
+    <th>Nº Auto</th><th>Data</th><th>Grupamento</th><th>REDS / Ato</th><th>Tipo de Cientificação</th><th>Penalidade Advert.</th><th>Bens Apreendidos</th><th>Militares</th><th>Cientificação</th><th>Status</th><th></th>
     </tr></thead><tbody>`;
   pagina.forEach(d=>{
     const notif = d.notificado_em ? ' notif' : '';
@@ -311,11 +337,14 @@ function render(){
       : `<span class="st pend">⏳ Pendente</span>`;
     const mil = _e(_militaresCurto(d));
     const tipoCell = d.tipo_cientificacao
-      ? `<span style="font-weight:700;color:${d.tipo_cientificacao==='Imediata'?'var(--success)':'#ffb74d'}">${_e(d.tipo_cientificacao)}</span>`
+      ? `<span style="font-weight:600;color:${/imediata/i.test(d.tipo_cientificacao)?'var(--success)':'#ffb74d'}">${_e(d.tipo_cientificacao)}</span>`
       : '<span style="color:var(--text-hint)">—</span>';
     const bensCell = d.bens_apreendidos==='Sim'
       ? `<span style="color:#ffb74d" title="${_e(d.bens_descricao||'')}">Sim${d.bens_descricao?' ⓘ':''}</span>`
       : (d.bens_apreendidos==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
+    const penCell = d.penalidade_advertencia==='Sim'
+      ? '<span style="color:#ffb74d;font-weight:700">Sim</span>'
+      : (d.penalidade_advertencia==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
     const anexoHtml = d.anexo_link ? `<div style="margin-top:3px"><a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--gold);font-size:11px">📎 postagem</a></div>` : '';
     const cien = (d.status==='concluido'
       ? `<div class="mono">Post.: ${_dBR(d.data_postagem)}</div><div class="mono">Cient.: ${_dBR(d.data_cientificacao)}</div>`
@@ -326,7 +355,8 @@ function render(){
       <td style="min-width:120px">${_e(grupLabelCurto(d.grupamento||''))||'—'}</td>
       <td class="mono" style="font-size:11px">${_e(d.numero_reds||'—')}<br><span style="color:var(--text-hint)">Ato: ${_e(d.numero_ato||'—')}</span></td>
       <td style="min-width:90px;font-size:11.5px">${tipoCell}</td>
-      <td style="min-width:90px;font-size:11.5px">${bensCell}</td>
+      <td style="min-width:70px;font-size:11.5px;text-align:center">${penCell}</td>
+      <td style="min-width:80px;font-size:11.5px">${bensCell}</td>
       <td class="mil" style="min-width:140px">${mil||'—'}</td>
       <td style="min-width:120px">${cien}</td>
       <td>${stHtml}</td>
@@ -362,13 +392,22 @@ function abrirDrw(id){
   EDIT_ID=id;
   ANEXO_NOVO=null;
   document.getElementById('drw-tit').textContent = d.status==='concluido'?'Editar auto de infração':'Preencher auto de infração';
-  const bensTxt = d.bens_apreendidos ? (_e(d.bens_apreendidos)+(d.bens_apreendidos==='Sim'&&d.bens_descricao?(' — '+_e(d.bens_descricao)):'')) : '—';
   document.getElementById('drw-orig').innerHTML =
     `<div><b>Nº Auto:</b> ${_e(d.numero_auto)} &nbsp;·&nbsp; <b>Data:</b> ${_dBR(d.data_relatorio||d.data_auto)}</div>`+
     `<div><b>Grupamento:</b> ${_e(d.grupamento||'—')}</div>`+
     `<div><b>REDS:</b> ${_e(d.numero_reds||'—')}</div>`+
-    `<div><b>Tipo de Cientificação:</b> ${_e(d.tipo_cientificacao||'—')} &nbsp;·&nbsp; <b>Bens apreendidos:</b> ${bensTxt}</div>`+
     `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`;
+  // Tipo de Cientificação — preserva valor fora da lista (ex.: importado "Imediata"/"Posterior")
+  const selTipo=document.getElementById('e-tipo');
+  Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
+  if(d.tipo_cientificacao && !Array.from(selTipo.options).some(o=>o.value===d.tipo_cientificacao)){
+    const op=document.createElement('option'); op.value=d.tipo_cientificacao; op.textContent=d.tipo_cientificacao+' (importado)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);
+  }
+  selTipo.value=d.tipo_cientificacao||'';
+  document.getElementById('e-pen').value=d.penalidade_advertencia||'';
+  document.getElementById('e-bens').value=d.bens_apreendidos||'';
+  document.getElementById('e-bensdesc').value=d.bens_descricao||'';
+  onBens();
   document.getElementById('e-codigo').value = d.codigo_postagem||'';
   document.getElementById('e-dpost').value = (d.data_postagem||'').slice(0,10);
   document.getElementById('e-dcien').value = (d.data_cientificacao||'').slice(0,10);
@@ -397,6 +436,7 @@ function _militaresLongo(d){
   return parts.join(', ');
 }
 function fecharDrw(){ document.getElementById('ov').classList.remove('open'); document.getElementById('drw').classList.remove('open'); EDIT_ID=null; }
+function onBens(){ document.getElementById('fld-bensdesc').style.display = document.getElementById('e-bens').value==='Sim'?'':'none'; }
 /* ─── Anexo (Supabase Storage; só o link vai ao banco) ─── */
 function _san(n){ return String(n||'arquivo').replace(/[^\w.\-]+/g,'_').slice(0,80); }
 function _encPath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
@@ -427,6 +467,10 @@ async function salvar(){
   const dpost=document.getElementById('e-dpost').value, dcien=document.getElementById('e-dcien').value;
   const btn=document.getElementById('btn-salvar'); btn.disabled=true; btn.textContent='Salvando…';
   const dados={
+    tipo_cientificacao:document.getElementById('e-tipo').value,
+    penalidade_advertencia:document.getElementById('e-pen').value,
+    bens_apreendidos:document.getElementById('e-bens').value,
+    bens_descricao:document.getElementById('e-bens').value==='Sim'?document.getElementById('e-bensdesc').value.trim():'',
     codigo_postagem:document.getElementById('e-codigo').value.trim(),
     data_postagem:dpost, data_cientificacao:dcien,
     numero_ato:document.getElementById('e-ato').value.trim(),
@@ -472,6 +516,7 @@ function exportarExcel(){
     'Nº do REDS': d.numero_reds||'',
     'Nº do Ato de Fiscalização': d.numero_ato||'',
     'Tipo de Cientificação': d.tipo_cientificacao||'',
+    'Penalidade de Advertência': d.penalidade_advertencia||'',
     'Bens Apreendidos': d.bens_apreendidos||'',
     'Quais bens': d.bens_descricao||'',
     'Código de Postagem': d.codigo_postagem||'',
