@@ -37,7 +37,7 @@
   .controls .sp{flex:1}
   #f-busca{min-width:210px}
 
-  .tblwrap{background:var(--bg-card);border:1px solid var(--border);border-radius:11px;overflow:hidden}
+  .tblwrap{background:var(--bg-card);border:1px solid var(--border);border-radius:11px;overflow-x:auto}
   table{width:100%;border-collapse:collapse;font-size:12.5px}
   thead th{background:var(--bg-input);color:var(--gold);font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;font-weight:700;text-align:left;padding:10px 12px;white-space:nowrap}
   tbody td{padding:10px 12px;border-top:1px solid var(--border);vertical-align:top}
@@ -156,6 +156,20 @@
   <div class="drw-bd">
     <div class="orig" id="drw-orig"></div>
     <div class="notice">Ao completar <b>Data da Postagem</b> e <b>Data da Cientificação</b>, os militares do relatório de origem recebem automaticamente um aviso no Meu Dia para concluir os atos no GAIA — com o <b>arquivo de postagem</b> anexado aqui, se houver. O aviso é enviado <b>uma única vez</b>.</div>
+
+    <div class="fld">
+      <label>Situação do Processo</label>
+      <select id="e-situacao">
+        <option value="">Selecione…</option>
+        <option>Aguardando Cientificação</option>
+        <option>Cientificado</option>
+        <option>Defesa Tempestiva</option>
+        <option>PECMA</option>
+        <option>Advertência Regularizada</option>
+        <option>Cancelado</option>
+      </select>
+      <div class="hint">Acompanhamento do SRAI — atualize conforme o andamento.</div>
+    </div>
 
     <div class="hint" style="margin:-6px 0 12px">Os campos abaixo vieram do relatório de serviço — o SRAI pode <b>acrescentar ou corrigir</b>.</div>
     <div class="fld">
@@ -328,7 +342,7 @@ function render(){
   if(PAGINA>totPg) PAGINA=totPg;
   const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
   let html=`<table><thead><tr>
-    <th>Nº Auto</th><th>Data</th><th>Grupamento</th><th>REDS / Ato</th><th>Tipo de Cientificação</th><th>Penalidade Advert.</th><th>Bens Apreendidos</th><th>Militares</th><th>Cientificação</th><th>Status</th><th></th>
+    <th>Nº Auto</th><th>Data</th><th>Grupamento</th><th>REDS / Ato</th><th>Tipo de Cientificação</th><th>Penalidade Advert.</th><th>Bens Apreendidos</th><th>Militares</th><th>Cientificação</th><th>Status</th><th>Situação</th><th></th>
     </tr></thead><tbody>`;
   pagina.forEach(d=>{
     const notif = d.notificado_em ? ' notif' : '';
@@ -360,6 +374,7 @@ function render(){
       <td class="mil" style="min-width:140px">${mil||'—'}</td>
       <td style="min-width:120px">${cien}</td>
       <td>${stHtml}</td>
+      <td style="min-width:130px">${_sitBadge(d.situacao)}</td>
       <td><button class="btn-outline btn-sm" onclick='abrirDrw("${d.id}")'>${d.status==='concluido'?'Editar':'Preencher'}</button></td>
     </tr>`;
   });
@@ -384,6 +399,20 @@ function _militaresCurto(d){
 }
 // "146.322-3 - 3º Sgt PM - FULANO" → "FULANO"
 function _soNome(s){ if(!s) return ''; const p=String(s).split(' - '); return (p[p.length-1]||s).trim(); }
+// Badge colorido da Situação do Processo
+function _sitBadge(s){
+  if(!s) return '<span style="color:var(--text-hint)">—</span>';
+  const map={
+    'Aguardando Cientificação':['#ffb74d','rgba(255,183,77,.14)'],
+    'Cientificado':['var(--info)','rgba(66,165,245,.14)'],
+    'Defesa Tempestiva':['#ba68c8','rgba(186,104,200,.14)'],
+    'PECMA':['#4dd0e1','rgba(77,208,225,.14)'],
+    'Advertência Regularizada':['var(--success)','rgba(102,187,106,.14)'],
+    'Cancelado':['var(--danger)','rgba(239,83,80,.14)']
+  };
+  const c=map[s]||['var(--text-muted)','var(--bg-input)'];
+  return `<span style="display:inline-block;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px;color:${c[0]};background:${c[1]};border:1px solid ${c[0]}">${_e(s)}</span>`;
+}
 
 /* ─── Drawer ─── */
 let EDIT_ID=null, ANEXO_NOVO=null;
@@ -404,6 +433,12 @@ function abrirDrw(id){
     const op=document.createElement('option'); op.value=d.tipo_cientificacao; op.textContent=d.tipo_cientificacao+' (importado)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);
   }
   selTipo.value=d.tipo_cientificacao||'';
+  const selSit=document.getElementById('e-situacao');
+  Array.from(selSit.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
+  if(d.situacao && !Array.from(selSit.options).some(o=>o.value===d.situacao)){
+    const op=document.createElement('option'); op.value=d.situacao; op.textContent=d.situacao; op.setAttribute('data-extra','1'); selSit.appendChild(op);
+  }
+  selSit.value=d.situacao||'';
   document.getElementById('e-pen').value=d.penalidade_advertencia||'';
   document.getElementById('e-bens').value=d.bens_apreendidos||'';
   document.getElementById('e-bensdesc').value=d.bens_descricao||'';
@@ -467,6 +502,7 @@ async function salvar(){
   const dpost=document.getElementById('e-dpost').value, dcien=document.getElementById('e-dcien').value;
   const btn=document.getElementById('btn-salvar'); btn.disabled=true; btn.textContent='Salvando…';
   const dados={
+    situacao:document.getElementById('e-situacao').value,
     tipo_cientificacao:document.getElementById('e-tipo').value,
     penalidade_advertencia:document.getElementById('e-pen').value,
     bens_apreendidos:document.getElementById('e-bens').value,
@@ -515,6 +551,7 @@ function exportarExcel(){
     'Data do Auto': _dBR(d.data_auto||d.data_relatorio),
     'Nº do REDS': d.numero_reds||'',
     'Nº do Ato de Fiscalização': d.numero_ato||'',
+    'Situação do Processo': d.situacao||'',
     'Tipo de Cientificação': d.tipo_cientificacao||'',
     'Penalidade de Advertência': d.penalidade_advertencia||'',
     'Bens Apreendidos': d.bens_apreendidos||'',
@@ -565,6 +602,7 @@ function onImpFile(){
         numero_auto: String(_pick(r,'auto de infra')||'').trim(),
         data_auto: _dImp(_pick(r,'data do auto','data auto')),
         numero_reds: String(_pick(r,'reds')||'').trim(),
+        situacao: String(_pick(r,'situa','status','andamento')||'').trim(),
         tipo_cientificacao: String(_pick(r,'tipo de cientific')||'').trim(),
         codigo_postagem: String(_pick(r,'codigo de postagem','codigo postagem')||'').trim(),
         data_postagem: _dImp(_pick(r,'data da postagem','data postagem')),
