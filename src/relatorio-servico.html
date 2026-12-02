@@ -1120,6 +1120,29 @@ const REPEATABLE_CONFIGS = {
   },
 };
 
+// ── Autos de Infração: ao lançar um Auto, perguntar o TIPO DE CIENTIFICAÇÃO
+//    (Imediata/Posterior) e se houve BENS APREENDIDOS (Sim/Não + descrição).
+//    Injetado UMA vez em TODA categoria que tenha o campo de Auto de Infração,
+//    logo após ele — assim renderização, validação, serialização e load-back
+//    tratam-nos como campos normais (viram colunas no relatório, e a SRAI os lê). ──
+(function injetarCamposAutoInfracao(){
+  const ehAuto = el => (el && !Array.isArray(el) && el.type === 'auto-infracao')
+                    || (Array.isArray(el) && el.some(x => x && x.type === 'auto-infracao'));
+  const novos = () => ([
+    { label: 'Tipo de Cientificação', type: 'select', options: ['Imediata','Posterior'],
+      extraNote: 'Imediata: o autuado já foi cientificado no ato (assinatura / manifestação espontânea). Posterior: a cientificação será feita depois (ofício/Correios) — a SRAI preencherá a postagem.' },
+    { label: 'Houve bens apreendidos?', type: 'radio', options: ['Sim','Não'] },
+    { label: 'Quais bens apreendidos?', type: 'textarea',
+      showWhen: { field: 'Houve bens apreendidos?', in: ['Sim'] } },
+  ]);
+  Object.values(REPEATABLE_CONFIGS).forEach(cfg => {
+    if (!cfg || !Array.isArray(cfg.fields)) return;
+    const out = [];
+    cfg.fields.forEach(el => { out.push(el); if (ehAuto(el)) novos().forEach(f => out.push(f)); });
+    cfg.fields = out;
+  });
+})();
+
 // ---------- Máscaras de campo (REDS e Ato de Fiscalização) ----------
 // Data de hoje no formato YYYY-MM-DD (fuso local), pra usar como max dos campos de data.
 function hojeISO(){
@@ -3606,6 +3629,24 @@ function validarModalAtual(){
     const ato = campoPorLabel('Nº Ato de Fiscalização');
     if (sitEntry === 'FINALIZADA' && temAlgumAuto && ato && !ato.value.trim()){
       problemas.push('"Nº Ato de Fiscalização" é obrigatório quando "Nº Auto de Infração" foi preenchido.');
+    }
+
+    // Tipo de Cientificação (Imediata/Posterior) e Bens Apreendidos também são
+    // exigidos quando há Auto preenchido (dado que o militar tem no ato da autuação).
+    const tipoCient = campoPorLabel('Tipo de Cientificação');
+    if (sitEntry === 'FINALIZADA' && temAlgumAuto && tipoCient && !tipoCient.value.trim()){
+      problemas.push('"Tipo de Cientificação" é obrigatório quando "Nº Auto de Infração" foi preenchido.');
+    }
+    const temBensRadio = escopo.querySelector('input[type="radio"][data-label="Houve bens apreendidos?"]');
+    const bensVal = temBensRadio ? _lerValorControlador(escopo, 'Houve bens apreendidos?') : '';
+    if (sitEntry === 'FINALIZADA' && temAlgumAuto && temBensRadio && !bensVal){
+      problemas.push('Informe se "Houve bens apreendidos?" quando há Auto de Infração.');
+    }
+    if (bensVal === 'Sim'){
+      const bensDesc = campoPorLabel('Quais bens apreendidos?');
+      if (bensDesc && !bensDesc.value.trim()){
+        problemas.push('"Quais bens apreendidos?" é obrigatório quando houve bens apreendidos.');
+      }
     }
 
     // EM ANDAMENTO (continua no próximo serviço): a demanda ainda será finalizada,

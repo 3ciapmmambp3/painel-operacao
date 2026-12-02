@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="styles/global.css">
 <script src="auth.js"></script>
 <script src="topnav.js" data-ativo="srai"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
   body{padding-bottom:50px}
   .wrap{max-width:1280px;margin:20px auto 0;padding:0 18px}
@@ -104,6 +105,8 @@
     </div>
     <div class="ph-actions">
       <button class="btn-outline btn-sm" onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
+      <button class="btn-outline btn-sm" onclick="exportarExcel()" title="Baixar a lista em Excel">⬇️ Excel</button>
+      <button class="btn-outline btn-sm" onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
       <button class="btn-outline btn-sm" onclick="carregar()">↻ Atualizar</button>
     </div>
   </div>
@@ -152,26 +155,17 @@
   </div>
   <div class="drw-bd">
     <div class="orig" id="drw-orig"></div>
-    <div class="notice">Ao completar <b>Data da Postagem</b> e <b>Data da Cientificação</b>, os militares do relatório de origem recebem automaticamente um aviso no Meu Dia para concluir os atos no GAIA. O aviso é enviado <b>uma única vez</b>.</div>
+    <div class="notice">Ao completar <b>Data da Postagem</b> e <b>Data da Cientificação</b>, os militares do relatório de origem recebem automaticamente um aviso no Meu Dia para concluir os atos no GAIA — com o <b>arquivo de postagem</b> anexado aqui, se houver. O aviso é enviado <b>uma única vez</b>.</div>
 
-    <div class="fld">
-      <label>Tipo de Cientificação</label>
-      <select id="e-tipo" onchange="onTipo()">
-        <option value="">Selecione…</option>
-        <option value="Oficio">Via ofício (Correios)</option>
-        <option value="Espontanea">Manifestação espontânea</option>
-        <option value="Edital">Publicação em edital</option>
-      </select>
-    </div>
     <div class="fld">
       <label>Código de Postagem</label>
       <input id="e-codigo" placeholder="Ex.: YO123456789BR">
-      <div class="hint" id="hint-codigo">Código de rastreio dos Correios. Na manifestação espontânea/edital, use o identificador correspondente.</div>
+      <div class="hint">Código de rastreio dos Correios (quando a cientificação é posterior).</div>
     </div>
     <div class="frow">
       <div class="fld">
         <label>Data da Postagem</label>
-        <input type="date" id="e-dpost" onchange="onDataPost()">
+        <input type="date" id="e-dpost">
       </div>
       <div class="fld">
         <label>Data da Cientificação</label>
@@ -187,6 +181,13 @@
       <input type="date" id="e-dmp">
     </div>
     <div class="fld">
+      <label>Arquivo de postagem / cientificação <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(PDF ou imagem)</span></label>
+      <div id="anexo-atual" style="margin-bottom:7px"></div>
+      <input type="file" id="e-anexo" accept=".pdf,image/*,.png,.jpg,.jpeg" onchange="onAnexoSel()">
+      <div class="hint">O militar baixa este arquivo pelo aviso do Meu Dia para anexar no GAIA/ecossistemas. Fica no Storage (não ocupa o banco).</div>
+      <div class="hint" id="anexo-status"></div>
+    </div>
+    <div class="fld">
       <label>Observações <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(opcional)</span></label>
       <textarea id="e-obs" placeholder="Anotações do SRAI…"></textarea>
     </div>
@@ -198,6 +199,22 @@
   </div>
 </div>
 
+<!-- Modal de importação da planilha -->
+<div class="ov" id="ov-imp" onclick="fecharImport()"></div>
+<div class="drw" id="drw-imp">
+  <div class="drw-hd"><h3>⬆️ Importar planilha do Google</h3><button class="x" onclick="fecharImport()">×</button></div>
+  <div class="drw-bd">
+    <div class="notice">Baixe a planilha do Google como <b>.xlsx</b> (ou .csv) e selecione aqui. O histórico entra como registros avulsos (sem relatório de origem) e <b>não dispara notificação</b>. Reimportar é seguro — atualiza por Nº do Auto.</div>
+    <div class="fld"><label>Arquivo (.xlsx / .csv)</label><input type="file" id="imp-file" accept=".xlsx,.xls,.csv" onchange="onImpFile()"></div>
+    <div class="hint">Colunas reconhecidas pela sua planilha: Nº PM · Posto/Nome de Guerra · Grupamento · Nº do Auto de Infração · Data do Auto · Nº do REDS · Tipo de Cientificação · Código de Postagem · Data da Postagem · Data da Cientificação · Data Envio AI ao MP.</div>
+    <div id="imp-preview" style="margin-top:12px"></div>
+  </div>
+  <div class="drw-ft">
+    <button class="btn-outline btn-sm" onclick="fecharImport()">Cancelar</button>
+    <button class="btn-gold btn-sm" id="btn-imp" onclick="confirmarImport()" disabled>Importar</button>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -205,6 +222,7 @@ const sessao = sessaoLer();
 if(!sessao){ sessionStorage.setItem('painel_next','srai.html'); location.href='index.html'; }
 
 const H = { apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' };
+const STORAGE_URL=`${SB_AUTH_URL}/storage/v1`, BUCKET_ANEXOS='anexos', SIGN_TTL=315360000; // ~10 anos
 const _e = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const _dBR = iso => { if(!iso) return '—'; const s=String(iso).slice(0,10); const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; };
 
@@ -292,9 +310,10 @@ function render(){
       ? `<span class="st conc${notif}">✅ Concluído${d.notificado_em?' · avisado':''}</span>`
       : `<span class="st pend">⏳ Pendente</span>`;
     const mil = _e(_militaresCurto(d));
-    const cien = d.status==='concluido'
+    const anexoHtml = d.anexo_link ? `<div style="margin-top:3px"><a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--gold);font-size:11px">📎 postagem</a></div>` : '';
+    const cien = (d.status==='concluido'
       ? `<div class="mono">Post.: ${_dBR(d.data_postagem)}</div><div class="mono">Cient.: ${_dBR(d.data_cientificacao)}</div>`
-      : `<span style="color:var(--text-hint)">—</span>`;
+      : `<span style="color:var(--text-hint)">—</span>`) + anexoHtml;
     html+=`<tr>
       <td><b class="mono">${_e(d.numero_auto)}</b></td>
       <td class="mono">${_dBR(d.data_relatorio||d.data_auto)}</td>
@@ -317,6 +336,7 @@ function pgPrev(){ if(PAGINA>1){PAGINA--;render();} }
 function pgNext(){ PAGINA++; render(); }
 
 function _militaresCurto(d){
+  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' · ':'')+d.origem_militar;   // linha importada (planilha)
   const parts=[];
   if(d.comandante) parts.push('Cmt: '+_soNome(d.comandante));
   if(d.motorista) parts.push('Mot: '+_soNome(d.motorista));
@@ -328,30 +348,40 @@ function _militaresCurto(d){
 function _soNome(s){ if(!s) return ''; const p=String(s).split(' - '); return (p[p.length-1]||s).trim(); }
 
 /* ─── Drawer ─── */
-let EDIT_ID=null;
+let EDIT_ID=null, ANEXO_NOVO=null;
 function abrirDrw(id){
   const d=DADOS.find(x=>x.id===id); if(!d) return;
   EDIT_ID=id;
+  ANEXO_NOVO=null;
   document.getElementById('drw-tit').textContent = d.status==='concluido'?'Editar auto de infração':'Preencher auto de infração';
+  const bensTxt = d.bens_apreendidos ? (_e(d.bens_apreendidos)+(d.bens_apreendidos==='Sim'&&d.bens_descricao?(' — '+_e(d.bens_descricao)):'')) : '—';
   document.getElementById('drw-orig').innerHTML =
     `<div><b>Nº Auto:</b> ${_e(d.numero_auto)} &nbsp;·&nbsp; <b>Data:</b> ${_dBR(d.data_relatorio||d.data_auto)}</div>`+
     `<div><b>Grupamento:</b> ${_e(d.grupamento||'—')}</div>`+
     `<div><b>REDS:</b> ${_e(d.numero_reds||'—')}</div>`+
+    `<div><b>Tipo de Cientificação:</b> ${_e(d.tipo_cientificacao||'—')} &nbsp;·&nbsp; <b>Bens apreendidos:</b> ${bensTxt}</div>`+
     `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`;
-  document.getElementById('e-tipo').value = d.tipo_cientificacao||'';
   document.getElementById('e-codigo').value = d.codigo_postagem||'';
   document.getElementById('e-dpost').value = (d.data_postagem||'').slice(0,10);
   document.getElementById('e-dcien').value = (d.data_cientificacao||'').slice(0,10);
   document.getElementById('e-ato').value = d.numero_ato||'';
   document.getElementById('e-dmp').value = (d.data_envio_mp||'').slice(0,10);
   document.getElementById('e-obs').value = d.obs||'';
+  document.getElementById('e-anexo').value=''; document.getElementById('anexo-status').textContent='';
+  renderAnexoAtual(d);
   const hist = d.preenchido_por_nome ? `Último preenchimento por ${_e(d.preenchido_por_nome)} em ${_dBR(d.preenchido_em)}.`+(d.notificado_em?` Militares já avisados em ${_dBR(d.notificado_em)}.`:'') : '';
   document.getElementById('drw-hist').textContent = hist;
-  onTipo();
   document.getElementById('ov').classList.add('open');
   document.getElementById('drw').classList.add('open');
 }
+function renderAnexoAtual(d){
+  const box=document.getElementById('anexo-atual');
+  if(d && d.anexo_link){
+    box.innerHTML = `📎 <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">${_e(d.anexo_nome||'arquivo anexado')}</a> <span style="color:var(--text-hint);font-size:11px">— envie outro arquivo para substituir</span>`;
+  } else { box.innerHTML = '<span style="color:var(--text-hint);font-size:12px">Nenhum arquivo anexado ainda.</span>'; }
+}
 function _militaresLongo(d){
+  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' - ':'')+d.origem_militar;   // linha importada (planilha)
   const parts=[];
   if(d.comandante) parts.push('Cmt '+_soNome(d.comandante));
   if(d.motorista) parts.push('Mot '+_soNome(d.motorista));
@@ -359,18 +389,29 @@ function _militaresLongo(d){
   return parts.join(', ');
 }
 function fecharDrw(){ document.getElementById('ov').classList.remove('open'); document.getElementById('drw').classList.remove('open'); EDIT_ID=null; }
-function onTipo(){
-  const t=document.getElementById('e-tipo').value;
-  const h=document.getElementById('hint-codigo');
-  if(t==='Espontanea'){ h.textContent='Manifestação espontânea: a data da postagem é a MESMA da cientificação (o sistema espelha ao preencher).'; }
-  else if(t==='Edital'){ h.textContent='Publicação em edital: use a data da publicação para postagem e cientificação.'; }
-  else { h.textContent='Código de rastreio dos Correios (ex.: YO123456789BR).'; }
+/* ─── Anexo (Supabase Storage; só o link vai ao banco) ─── */
+function _san(n){ return String(n||'arquivo').replace(/[^\w.\-]+/g,'_').slice(0,80); }
+function _encPath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
+async function uploadAnexo(f){
+  const path=`srai/${new Date().getFullYear()}/${crypto.randomUUID()}-${_san(f.name)}`;
+  const enc=_encPath(path);
+  const AH={apikey:SB_AUTH_KEY,Authorization:'Bearer '+SB_AUTH_KEY};
+  const up=await fetch(`${STORAGE_URL}/object/${BUCKET_ANEXOS}/${enc}`,{method:'POST',headers:{...AH,'Content-Type':f.type||'application/octet-stream','x-upsert':'true'},body:f});
+  if(!up.ok) throw new Error(up.status+' '+await up.text());
+  const sg=await fetch(`${STORAGE_URL}/object/sign/${BUCKET_ANEXOS}/${enc}`,{method:'POST',headers:{...AH,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:SIGN_TTL})});
+  if(!sg.ok) throw new Error('assinatura '+sg.status);
+  const sj=await sg.json();
+  return { link:`${STORAGE_URL}${sj.signedURL||sj.signedUrl}`, path, nome:f.name };
 }
-function onDataPost(){
-  const t=document.getElementById('e-tipo').value;
-  if((t==='Espontanea'||t==='Edital') && !document.getElementById('e-dcien').value){
-    document.getElementById('e-dcien').value=document.getElementById('e-dpost').value;
-  }
+async function onAnexoSel(){
+  const inp=document.getElementById('e-anexo'); const f=inp.files&&inp.files[0]; if(!f) return;
+  const st=document.getElementById('anexo-status');
+  if(f.size > 15*1048576){ st.style.color='var(--danger)'; st.textContent='⚠ Arquivo acima de 15 MB.'; inp.value=''; return; }
+  st.style.color='var(--text-hint)'; st.textContent='Enviando '+f.name+'…';
+  try{
+    ANEXO_NOVO = await uploadAnexo(f);
+    st.style.color='var(--success)'; st.textContent='✅ '+f.name+' enviado — será vinculado ao salvar.';
+  }catch(e){ st.style.color='var(--danger)'; st.textContent='Erro no upload: '+e.message; inp.value=''; ANEXO_NOVO=null; }
 }
 
 async function salvar(){
@@ -378,13 +419,13 @@ async function salvar(){
   const dpost=document.getElementById('e-dpost').value, dcien=document.getElementById('e-dcien').value;
   const btn=document.getElementById('btn-salvar'); btn.disabled=true; btn.textContent='Salvando…';
   const dados={
-    tipo_cientificacao:document.getElementById('e-tipo').value,
     codigo_postagem:document.getElementById('e-codigo').value.trim(),
     data_postagem:dpost, data_cientificacao:dcien,
     numero_ato:document.getElementById('e-ato').value.trim(),
     data_envio_mp:document.getElementById('e-dmp').value,
     obs:document.getElementById('e-obs').value.trim()
   };
+  if(ANEXO_NOVO){ dados.anexo_link=ANEXO_NOVO.link; dados.anexo_path=ANEXO_NOVO.path; dados.anexo_nome=ANEXO_NOVO.nome; }
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_id:EDIT_ID,p_dados:dados})});
     const j=await r.json();
@@ -408,6 +449,100 @@ async function sincronizar(){
     carregar();
   }catch(e){ toast('Erro ao sincronizar: '+e.message, true); }
   finally{ btn.disabled=false; btn.textContent='🔄 Sincronizar'; }
+}
+
+/* ─── Exportar Excel ─── */
+function exportarExcel(){
+  const arr=filtrados();
+  if(!arr.length){ toast('Nada para exportar com os filtros atuais.', true); return; }
+  const linhas=arr.map(d=>({
+    'Nº PM': d.nr_pm||'',
+    'Militar': d.origem_militar||_militaresLongo(d),
+    'Grupamento': d.grupamento||'',
+    'Nº do Auto de Infração': d.numero_auto||'',
+    'Data do Auto': _dBR(d.data_auto||d.data_relatorio),
+    'Nº do REDS': d.numero_reds||'',
+    'Nº do Ato de Fiscalização': d.numero_ato||'',
+    'Tipo de Cientificação': d.tipo_cientificacao||'',
+    'Bens Apreendidos': d.bens_apreendidos||'',
+    'Quais bens': d.bens_descricao||'',
+    'Código de Postagem': d.codigo_postagem||'',
+    'Data da Postagem': _dBR(d.data_postagem),
+    'Data da Cientificação': _dBR(d.data_cientificacao),
+    'Data Envio AI ao MP': _dBR(d.data_envio_mp),
+    'Status': d.status==='concluido'?'Concluído':'Pendente',
+    'Anexo (link)': d.anexo_link||'',
+    'Observações': d.obs||''
+  }));
+  const ws=XLSX.utils.json_to_sheet(linhas);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Autos de Infração');
+  XLSX.writeFile(wb, `Controle_Autos_Infracao_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+/* ─── Importar planilha do Google ─── */
+let IMP_ROWS=[];
+function abrirImport(){
+  IMP_ROWS=[]; document.getElementById('imp-file').value=''; document.getElementById('imp-preview').innerHTML='';
+  document.getElementById('btn-imp').disabled=true;
+  document.getElementById('ov-imp').classList.add('open'); document.getElementById('drw-imp').classList.add('open');
+}
+function fecharImport(){ document.getElementById('ov-imp').classList.remove('open'); document.getElementById('drw-imp').classList.remove('open'); }
+function _impNorm(k){ return String(k||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim(); }
+function _pick(obj, ...needles){
+  for(const k of Object.keys(obj)){ const kk=_impNorm(k); for(const n of needles){ if(kk.includes(n)) return obj[k]; } }
+  return '';
+}
+function _dImp(v){
+  if(v==null||v==='') return '';
+  if(v instanceof Date && !isNaN(v)){ return String(v.getDate()).padStart(2,'0')+'/'+String(v.getMonth()+1).padStart(2,'0')+'/'+v.getFullYear(); }
+  return String(v).trim();
+}
+function onImpFile(){
+  const f=document.getElementById('imp-file').files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});
+      const sheetName=wb.SheetNames.find(n=>/respost/i.test(n))||wb.SheetNames[0];
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{defval:''});
+      IMP_ROWS = rows.map(r=>({
+        nr_pm: String(_pick(r,'n pm','no pm','pm')||'').trim(),
+        origem_militar: String(_pick(r,'posto','nome de guerra','nome')||'').trim(),
+        grupamento: String(_pick(r,'grupamento')||'').trim(),
+        numero_auto: String(_pick(r,'auto de infra')||'').trim(),
+        data_auto: _dImp(_pick(r,'data do auto','data auto')),
+        numero_reds: String(_pick(r,'reds')||'').trim(),
+        tipo_cientificacao: String(_pick(r,'tipo de cientific')||'').trim(),
+        codigo_postagem: String(_pick(r,'codigo de postagem','codigo postagem')||'').trim(),
+        data_postagem: _dImp(_pick(r,'data da postagem','data postagem')),
+        data_cientificacao: _dImp(_pick(r,'data da cientific','data cientific')),
+        data_envio_mp: _dImp(_pick(r,'envio ai','ministerio','mp'))
+      })).filter(x=>x.numero_auto && !/^x+$/i.test(x.numero_auto));
+      const prev=document.getElementById('imp-preview');
+      if(!IMP_ROWS.length){ prev.innerHTML='<div class="empty">Nenhuma linha com Nº de Auto válido encontrada.</div>'; document.getElementById('btn-imp').disabled=true; return; }
+      prev.innerHTML=`<div style="font-size:12.5px;color:var(--text-muted)">Encontradas <b style="color:var(--gold)">${IMP_ROWS.length}</b> linha(s) com Auto de Infração. Amostra:</div>`+
+        `<div style="margin-top:6px;max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:8px"><table style="font-size:11.5px"><thead><tr><th>Auto</th><th>Data</th><th>REDS</th><th>Tipo</th><th>Post.</th><th>Cient.</th></tr></thead><tbody>`+
+        IMP_ROWS.slice(0,8).map(x=>`<tr><td class="mono">${_e(x.numero_auto)}</td><td>${_e(x.data_auto)}</td><td class="mono">${_e(x.numero_reds)}</td><td>${_e(x.tipo_cientificacao)}</td><td>${_e(x.data_postagem)}</td><td>${_e(x.data_cientificacao)}</td></tr>`).join('')+
+        `</tbody></table></div>`;
+      document.getElementById('btn-imp').disabled=false;
+    }catch(err){ toast('Erro ao ler o arquivo: '+err.message, true); }
+  };
+  rd.readAsArrayBuffer(f);
+}
+async function confirmarImport(){
+  if(!IMP_ROWS.length) return;
+  const btn=document.getElementById('btn-imp'); btn.disabled=true; btn.textContent='Importando…';
+  try{
+    let proc=0;
+    for(let i=0;i<IMP_ROWS.length;i+=500){
+      const lote=IMP_ROWS.slice(i,i+500);
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_importar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_linhas:lote})});
+      const j=await r.json();
+      if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      proc+=j.processados||0;
+    }
+    fecharImport(); toast(`✅ Importação concluída: ${proc} registro(s).`); carregar();
+  }catch(e){ toast('Erro ao importar: '+e.message, true); btn.disabled=false; btn.textContent='Importar'; }
 }
 
 boot();
