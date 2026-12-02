@@ -28,6 +28,7 @@
     if (p === 'inicio.html') return 'meudia';
     const mHub = p.match(/^hub-(p[1-5])\.html$/);
     if (mHub) return mHub[1];
+    if (p === 'hub-srai.html' || p === 'srai.html') return 'srai';
     if (p === 'agenda.html'){
       const s = new URLSearchParams(location.search).get('secao');
       if (/^p[1-5]$/.test(s||'')) return s;
@@ -81,7 +82,6 @@
     p3: [
       {ic:'📄', t:'Relatório de Serviço', h:'meus-relatorios.html'},
       {ic:'📋', t:'Controle de Demandas', h:'denuncias.html'},
-      {ic:'🧾', t:'SRAI — Controle de Autos de Infração', h:'srai.html', req:'srai'},
       {ic:'🪪', t:'Cartão Programa', h:'cartao-programa.html'},
       {ic:'🛡️', t:'Operações POE', h:'painel.html?tab=operacoes'},
       {ic:'🌿', t:'Operações GDO Rural', h:'painel.html?tab=gdo-rural'},
@@ -116,6 +116,9 @@
       {ic:'📣', t:'Divulgação de Operações', soon:true},
       {ic:'📰', t:'Notícias e Releases', soon:true},
       {ic:'📱', t:'Redes e Clipping', soon:true},
+    ],
+    srai: [
+      {ic:'🧾', t:'Controle de Autos de Infração', h:'srai.html'},
     ],
     go: [
       {ic:'🎯', t:'Supervisão e Controle', h:'supervisao-controle.html'},
@@ -196,6 +199,7 @@
       ${showSec('p2') ? tab('p2','hub-p2.html','<span class="hubdot hub-p2"></span> INTELIGÊNCIA') : ''}
       ${showSec('p3') ? tab('p3','hub-p3.html','<span class="hubdot hub-p3"></span> EMPREGO OPERACIONAL') : ''}
       ${showSec('p4') ? tab('p4','hub-p4.html','<span class="hubdot hub-p4"></span> APOIO LOGÍSTICO') : ''}
+      ${(!ehColab && podeSrai) ? tab('srai','hub-srai.html','<span class="hubdot hub-srai"></span> RECURSOS DE AUTO DE INFRAÇÃO') : ''}
       ${showSec('p5') ? tab('p5','hub-p5.html','<span class="hubdot hub-p5"></span> COMUNICAÇÃO ORGANIZACIONAL') : ''}
       ${podeGO ? tab('go','hub-go.html','🎛️ GESTÃO OPERACIONAL') : ''}
       <div class="topnav-item" id="admTopnavItem" style="display:${isAdmin?'':'none'};">
