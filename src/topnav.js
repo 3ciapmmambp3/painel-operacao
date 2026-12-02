@@ -118,6 +118,7 @@
     ],
     go: [
       {ic:'🎯', t:'Supervisão e Controle', h:'supervisao-controle.html'},
+      {ic:'📈', t:'Levantamento de Demandas', h:'levantamento-demandas.html'},
       {ic:'📣', t:'Chamada de Instrução', h:'chamada-instrucao.html'},
       {ic:'📊', t:'Painel de Demandas', h:'https://painel-3cia.vercel.app', sso:true},
     ],
