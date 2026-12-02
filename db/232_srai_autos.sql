@@ -324,7 +324,7 @@ begin
     'status', case when v_after.data_postagem is not null and v_after.data_cientificacao is not null
                    then 'concluido' else 'pendente' end);
 end $$;
-grant execute on function public.srai_salvar(uuid, jsonb) to anon;
+grant execute on function public.srai_salvar(uuid, uuid, jsonb) to anon;
 
 
 /* ─── 7) Aviso no Meu Dia para os militares do relatório de origem ───── */
