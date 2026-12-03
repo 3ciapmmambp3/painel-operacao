@@ -588,7 +588,7 @@ async function abrirPendentes(){
   const res=await carregarPendentes();
   if(res.erro){ document.getElementById('plista').innerHTML=''; document.getElementById('pmsg').innerHTML='<span style="color:#ef9a9a">'+_esc(res.erro)+'</span>'; return; }
   if(!PEND.length){ document.getElementById('plista').innerHTML='<div class="hint">Nenhuma demanda pendente para este grupamento.</div>'; return; }
-  PFILTRO=''; PBUSCA=''; PNEAR=null; PSEL.clear(); const bb=document.getElementById('p-busca'); if(bb) bb.value=''; renderPendentes();
+  PFILTRO=''; PPRAZO=''; PBUSCA=''; PNEAR=null; PSEL.clear(); const bb=document.getElementById('p-busca'); if(bb) bb.value=''; renderPendentes();
 }
 let PFILTRO='';
 let PBUSCA='';
@@ -688,6 +688,17 @@ function _prazoTag(prazo){
   else { bg='rgba(102,187,106,.16)'; fg='#66bb6a'; txt=`Prazo: ${dias} dia(s) p/ vencer`; }
   return ` <span style="display:inline-block;padding:1px 8px;border-radius:9px;background:${bg};color:${fg};font-size:10.5px;font-weight:700;vertical-align:middle;white-space:nowrap">${txt}</span>`;
 }
+// Bucket do prazo p/ o filtro: vencido · vence10 (≤10 dias) · noprazo · '' (sem prazo).
+function _prazoBucket(prazo){
+  if(!prazo) return '';
+  const p=new Date(String(prazo).slice(0,10)+'T00:00:00'); if(isNaN(p)) return '';
+  const dias=Math.round((p-_cpHoje0())/86400000);
+  if(dias<0) return 'vencido';
+  if(dias<=10) return 'vence10';
+  return 'noprazo';
+}
+let PPRAZO='';
+function setPPrazo(k){ PPRAZO=(PPRAZO===k?'':k); PNEAR=null; renderPendentes(); }
 function renderPendentes(){
   const box=document.getElementById('plista');
   const ja=new Set(DEM.filter(d=>d.origem).map(d=>d.origem.tipo+':'+d.origem.numero));
@@ -710,8 +721,11 @@ function renderPendentes(){
       +`<button type="button" class="btn ghost" style="padding:5px 10px;font-size:11.5px" onclick="limparProx()">✕ Mostrar todas</button>`
       +`</div>`;
   }
-  let lista=PEND.map((p,i)=>({p,i})).filter(x=>(!PFILTRO||x.p.tipoLabel===PFILTRO) && (!bq || _norm((x.p.numero||'')+' '+(x.p.texto||'')+' '+(x.p.municipio||'')).includes(bq)));
-  if(PNEAR) lista=lista.filter(x=>PNEAR.set.has(x.i));
+  let base=PEND.map((p,i)=>({p,i})).filter(x=>(!PFILTRO||x.p.tipoLabel===PFILTRO) && (!bq || _norm((x.p.numero||'')+' '+(x.p.texto||'')+' '+(x.p.municipio||'')).includes(bq)));
+  if(PNEAR) base=base.filter(x=>PNEAR.set.has(x.i));
+  const _pc={vencido:0,vence10:0,noprazo:0,semprazo:0};
+  base.forEach(x=>{ _pc[_prazoBucket(x.p.prazo)||'semprazo']++; });
+  let lista = PPRAZO ? base.filter(x=>(_prazoBucket(x.p.prazo)||'semprazo')===PPRAZO) : base;
   const itens = lista.length ? lista.map(({p,i})=>{ const dup=ja.has(p.tipo+':'+p.numero);
     let near='';
     if(CM[i]){ const n05=_nearN(i,0.5), n5=_nearN(i,5);
@@ -726,13 +740,19 @@ function renderPendentes(){
       ${p.resumo?`<span style="font-size:12px;color:var(--text-muted)">${_esc(p.resumo.slice(0,160))}</span><br>`:''}
       ${p.endereco?`<span style="font-size:11px;color:var(--text-hint)">📍 ${_esc(p.endereco)}</span>`:''}</span></label>`;
   }).join('') : '<div class="hint">Nenhuma pendente'+(PNEAR?' próxima':' deste tipo')+'.</div>';
-  const legenda = `<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:11px;color:var(--text-muted);margin:0 0 10px 2px">`
-    + `<span style="font-weight:700;color:var(--gold)">Prazo:</span>`
-    + `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#ff6b6b;vertical-align:middle;margin-right:5px"></i>Vencido (atrasado)</span>`
-    + `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#ffa726;vertical-align:middle;margin-right:5px"></i>Vence em até 10 dias</span>`
-    + `<span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#66bb6a;vertical-align:middle;margin-right:5px"></i>Ainda no prazo</span>`
+  // Filtro por PRAZO (clicável; serve de legenda das cores). Conta sobre o conjunto já filtrado por tipo/busca.
+  const _pf=(k,dot,lbl,n)=>`<button type="button" class="pchip${PPRAZO===k?' on':''}" onclick="setPPrazo('${k}')"${(k&&n===0)?' disabled style="opacity:.4;cursor:default"':''}>`
+    + (dot?`<i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${dot};vertical-align:middle;margin-right:5px"></i>`:'')
+    + `${lbl}${k?` (${n})`:''}</button>`;
+  const prazoFiltro = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:0 0 10px 0">`
+    + `<span style="font-size:11px;font-weight:700;color:var(--gold);margin-right:2px">Prazo:</span>`
+    + _pf('', '', 'Todos', 0)
+    + _pf('vencido', '#ff6b6b', 'Vencido (atrasado)', _pc.vencido)
+    + _pf('vence10', '#ffa726', 'Vence em até 10 dias', _pc.vence10)
+    + _pf('noprazo', '#66bb6a', 'Ainda no prazo', _pc.noprazo)
+    + (_pc.semprazo ? _pf('semprazo', '#8a8f98', 'Sem prazo', _pc.semprazo) : '')
     + `</div>`;
-  box.innerHTML = chips + legenda + nearBar + itens;
+  box.innerHTML = chips + prazoFiltro + nearBar + itens;
   atualizaBtnAdd();
 }
 function fecharPendentes(){ document.getElementById('pmod').style.display='none'; }
