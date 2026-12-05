@@ -4958,12 +4958,29 @@ document.getElementById('reviewConfirmBtn').addEventListener('click', async () =
 
   ultimoPayloadEnviado = payload;
   ultimaSituMap = situMap;
+  // CONFIABILIDADE DA BAIXA: no CREATE, roda os passos pós-salvamento (baixa das
+  // demandas, andamento, cartão, vínculo) AGORA — logo após o Supabase já ter o
+  // relatório — e NÃO só no "load" do iframe da planilha. Aquele load dependia do
+  // envio à planilha (lento em relatório grande); se a aba fechasse antes, a baixa
+  // não acontecia e as demandas ficavam PENDENTE mesmo com o relatório salvo.
+  if (payload.modo !== 'atualizarRelatorio'){ _posSalvFeito = true; await rodarPosSalvamento(); }
   // A PLANILHA recebe só as FINALIZADAS (em andamento / não atendida não alimentam).
   const payloadPlanilha = filtrarPayloadParaPlanilha(payload, situMap);
   document.getElementById('payloadField').value = JSON.stringify(payloadPlanilha);
   enviandoRelatorio = true;
   relatorioForm.submit();
 });
+
+// Passos pós-salvamento (idempotentes). No CREATE rodam ANTES do envio à planilha;
+// na EDIÇÃO rodam no load do iframe (o save no Supabase da edição acontece lá).
+let _posSalvFeito = false;
+async function rodarPosSalvamento(){
+  const pay = ultimoPayloadEnviado, sit = ultimaSituMap, idRel = pay && pay.idRelatorio;
+  try{ await marcarDemandasAtendidas(pay, sit); }catch(e){ console.warn('[baixa] pos-salv', e); }
+  try{ await sincronizarDemandasAndamento(pay, sit, idRel); }catch(e){ console.warn('[andamento] sync', e); }
+  try{ if (typeof window.marcarCartaoAtendido === 'function') await window.marcarCartaoAtendido(idRel); }catch(e){ console.warn('[cartao] baixa', e); }
+  try{ await criarVinculosCrime(idRel); }catch(e){ console.warn('[vinculo-crime] sync', e); }
+}
 
 hiddenIframeRelatorio.addEventListener('load', async () => {
   if (!enviandoRelatorio) return;
@@ -4976,16 +4993,11 @@ hiddenIframeRelatorio.addEventListener('load', async () => {
   // O CREATE já gravou no Supabase ANTES do envio (Fase 3). Só a EDIÇÃO grava aqui
   // (depois do espelho na planilha). Best-effort.
   if (ehEdicao) await gravarRelatorioSupabase(ultimoPayloadEnviado);
-  // Baixa automática: marca no Supabase as denúncias/requisições atendidas neste
-  // relatório — SÓ as FINALIZADAS (situMap). Best-effort.
-  await marcarDemandasAtendidas(ultimoPayloadEnviado, ultimaSituMap);
-  // Controle das demandas EM ANDAMENTO (Supabase): registra as em andamento e
-  // tira do controle as que foram finalizadas agora. Best-effort.
-  try{ await sincronizarDemandasAndamento(ultimoPayloadEnviado, ultimaSituMap, ultimoPayloadEnviado && ultimoPayloadEnviado.idRelatorio); }catch(e){ console.warn('[andamento] sync', e); }
-  // Fecha também o Cartão Programa do dia (se a equipe respondeu demandas no bloco). Best-effort.
-  try{ if (typeof window.marcarCartaoAtendido === 'function') await window.marcarCartaoAtendido(ultimoPayloadEnviado && ultimoPayloadEnviado.idRelatorio); }catch(e){ console.warn('[cartao] baixa', e); }
-  // Vínculo de crime (db/181): cria as indicações pendentes do Relatório. Best-effort.
-  try{ await criarVinculosCrime(ultimoPayloadEnviado && ultimoPayloadEnviado.idRelatorio); }catch(e){ console.warn('[vinculo-crime] sync', e); }
+  // Pós-salvamento (baixa + andamento + cartão + vínculo): no CREATE já rodou ANTES
+  // do envio à planilha; aqui roda só na EDIÇÃO (cujo save no Supabase acontece
+  // agora) ou como rede de segurança. Idempotente.
+  if (!_posSalvFeito) await rodarPosSalvamento();
+  _posSalvFeito = false;
   ultimoPayloadEnviado = null;
   ultimaSituMap = null;
   try{ if (typeof window.__rsLimparRascunho === 'function') window.__rsLimparRascunho(); }catch(e){}
