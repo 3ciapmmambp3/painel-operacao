@@ -187,13 +187,13 @@
     <table>
       <thead><tr>
         <th>Nº Protoc.</th><th>Modalidade</th><th>Município</th>
-        <th class="colhide">Fração responsável</th><th>Data</th><th>Vencimento</th><th>Situação</th><th>Prazo</th><th>PDF</th><th style="text-align:center">Impresso</th>
+        <th class="colhide">Fração responsável</th><th>Receb.</th><th>Vencimento</th><th>Situação</th><th>Prazo</th><th>PDF</th><th style="text-align:center">Impresso</th>
       </tr></thead>
       <tbody id="tb"><tr><td colspan="9" class="empty">Carregando…</td></tr></tbody>
     </table>
   </div>
   <div id="pager" style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;font-size:12.5px;color:var(--text-muted);flex-wrap:wrap"></div>
-  <p class="obs-fase2">Prazo da Emergência = <b>4 dias</b> (vence = data + 4d). A baixa (atendimento) é feita pelo <b>Relatório de Serviço</b>; o lançamento manual e o anexo do PDF entram por <b>Novo lançamento</b>.</p>
+  <p class="obs-fase2">Prazo da Emergência = <b>4 dias</b> (vence = <b>Data de Recebimento</b> + 4d). A baixa (atendimento) é feita pelo <b>Relatório de Serviço</b>; o lançamento manual e o anexo do PDF entram por <b>Novo lançamento</b>.</p>
 </div>
 </div>
 
@@ -212,20 +212,24 @@
     <div class="mh"><b>Novo lançamento · Emergência Ambiental</b><button class="pclose" onclick="fecharLancamento()">✕</button></div>
     <div class="mb">
       <div class="fgrid">
-        <div class="fld full"><label>Grupamento responsável <span class="req">*</span></label>
-          <select id="f-grp"></select></div>
-        <div class="fld"><label>Nº Protocolo / Ano</label>
-          <input id="f-codigo" placeholder="(automático se vazio)"><div class="hint">deixe em branco p/ gerar o próximo</div></div>
+        <div class="fld"><label>Nº de Protocolo</label>
+          <input id="f-codigo" placeholder="(automático se vazio)"><div class="hint">só o número; em branco = gera o próximo</div></div>
         <div class="fld"><label>Ano</label>
-          <input id="f-ano" type="number" min="2020" max="2100"></div>
-        <div class="fld full"><label>Modalidade do acidente</label>
-          <input id="f-modalidade" placeholder="TRANSPORTE RODOVIÁRIO…"></div>
-        <div class="fld full"><label>Produto</label>
-          <input id="f-produto" placeholder="CARVÃO VEGETAL, ÓLEO…"></div>
+          <input id="f-ano" type="number" min="2020" max="2100"><div class="hint">junta com o protocolo → ex.: 241/2026</div></div>
         <div class="fld full"><label>Município <span class="req">*</span></label>
-          <input id="f-muni" placeholder="Cidade"></div>
-        <div class="fld"><label>Data</label>
-          <input id="f-data" type="date"></div>
+          <input id="f-muni" list="muni-list-dl" placeholder="Cidade" style="text-transform:uppercase" oninput="onMuniLancamento()">
+          <datalist id="muni-list-dl"></datalist>
+          <div class="hint" id="f-grp-auto"></div></div>
+        <div class="fld full"><label>Grupamento responsável <span class="req">*</span> <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(automático pelo município)</span></label>
+          <select id="f-grp"></select></div>
+        <div class="fld full"><label>Modalidade do acidente</label>
+          <input id="f-modalidade" placeholder="TRANSPORTE RODOVIÁRIO…" style="text-transform:uppercase"></div>
+        <div class="fld full"><label>Produto</label>
+          <input id="f-produto" placeholder="CARVÃO VEGETAL, ÓLEO…" style="text-transform:uppercase"></div>
+        <div class="fld"><label>Data de Recebimento <span class="req">*</span></label>
+          <input id="f-data" type="date"><div class="hint">o vencimento é a partir dela (+4 dias)</div></div>
+        <div class="fld"><label>Data da Ocorrência</label>
+          <input id="f-ocorrencia" type="date"><div class="hint">quando o acidente ocorreu (informativo)</div></div>
         <div class="fld full"><label>Documento (PDF) — opcional</label>
           <div class="filebox" id="f-filebox" onclick="document.getElementById('f-pdf').click()">Clique para anexar o PDF (vai pro Drive da Emergência)</div>
           <input id="f-pdf" type="file" accept="application/pdf" style="display:none" onchange="onPdfPick()"></div>
@@ -270,7 +274,7 @@ const RPC_BAIXAR = 'emergencia_baixar';     // baixa manual pela gaveta (Aux P3/
 const SISTEMA_EXTERNO = '';                 // Emergência não tem resposta em órgão externo
 let gerFiltro = '';   // ''|'sem-gp'|'inativas' (só p/ quem gere)
 
-let GRUPOS = [], ALLOWED = [], DADOS = [], atual = null, filtro = 'todas';
+let GRUPOS = [], ALLOWED = [], DADOS = [], atual = null, filtro = 'todas', MUNI2GRP = {};
 
 /* Grupamentos que COMPARTILHAM demandas (atendem um do outro) — MESMA regra do
    Relatório/Cartão (FRACOES_COMPARTILHADAS). Itambacuri ⇄ Teófilo Otoni enquanto
@@ -322,6 +326,22 @@ function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.
     const r = await fetch(`${API}/rest/v1/grupos?select=gp_responsavel,grupamento_completo,pelotao&order=grupamento_completo`, { headers:H });
     GRUPOS = (await r.json()).map(g => ({ gpr:g.gp_responsavel, comp:g.grupamento_completo, gp:gpNum(g.grupamento_completo), pel:pelNum(g.grupamento_completo) }));
   } catch(e){ console.error('grupos',e); }
+
+  // Mapa município → grupamento (automático ao lançar) + datalist de municípios.
+  try {
+    const rv = await fetch(`${API}/rest/v1/vw_municipio_grupamento?select=municipio,grupamento_completo`, { headers:H });
+    const vrows = await rv.json();
+    const compToGpr = {}; GRUPOS.forEach(g => { compToGpr[_normGrpDem(g.comp)] = g.gpr; });
+    const munis = new Set();
+    (Array.isArray(vrows)?vrows:[]).forEach(v => {
+      const m = String(v.municipio||'').trim(); if(!m) return;
+      munis.add(m.toUpperCase());
+      const gpr = compToGpr[_normGrpDem(v.grupamento_completo)];
+      if (gpr) MUNI2GRP[_chaveMuni(m)] = gpr;
+    });
+    const dl = document.getElementById('muni-list-dl');
+    if (dl) dl.innerHTML = [...munis].sort().map(m => `<option value="${m}">`).join('');
+  } catch(e){ console.warn('vw muni', e); }
 
   const meuGp = gpNum(S.grupamento_id), meuPel = pelNum(S.grupamento_id);
   if (isAdminTotal) ALLOWED = GRUPOS.slice();
@@ -594,7 +614,8 @@ function abrir(d){
       di('Tipo', d.tipo_demanda)+
       di('Modalidade do acidente', d.natureza)+
       di('Município', d.municipio)+
-      di('Data', fmtData(d.data_gerada))+
+      di('Data de Recebimento', fmtData(d.data_gerada))+
+      (d.data_ocorrencia?di('Data da Ocorrência', fmtData(d.data_ocorrencia)):'')+
       di('Vencimento', fmtData(d.data_vencimento))+
       di('Status do prazo', d.status_prazo || pr.txt)+
       (d.info_complementares?`<div class="di full"><dt>Produto</dt><dd class="desc">${d.info_complementares}</dd></div>`:'')+
@@ -702,6 +723,24 @@ function lancarGrpOptions(){
   return html;
 }
 let _pdfSel = null;
+// Grupamento responsável automático a partir do município digitado.
+function onMuniLancamento(){
+  const muni = document.getElementById('f-muni').value.trim();
+  const gpr = muni ? MUNI2GRP[_chaveMuni(muni)] : '';
+  const sel = document.getElementById('f-grp');
+  const auto = document.getElementById('f-grp-auto');
+  if (gpr){
+    if (sel && !Array.from(sel.options).some(o=>o.value===gpr)){
+      const g=GRUPOS.find(x=>x.gpr===gpr);
+      const o=document.createElement('option'); o.value=gpr; o.textContent=_grafiaGP((g&&g.comp)||gpr)||gpr; sel.appendChild(o);
+    }
+    if (sel) sel.value = gpr;
+    if (auto){ const g=GRUPOS.find(x=>x.gpr===gpr); auto.textContent='→ '+(_grafiaGP((g&&g.comp)||gpr)||gpr); auto.style.color='var(--success)'; }
+  } else if (auto){
+    auto.textContent = muni ? '⚠ município não reconhecido — selecione o grupamento manualmente' : '';
+    auto.style.color = 'var(--text-hint)';
+  }
+}
 function abrirLancamento(){
   if(!AUTO_URL) return toast('Lançamento manual ainda não configurado (publique o Web App AutomaçãoCastro e preencha AUTOMACAO_CASTRO_URL).');
   _pdfSel=null;
@@ -710,6 +749,8 @@ function abrirLancamento(){
   ['f-codigo','f-modalidade','f-produto','f-muni'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
   document.getElementById('f-ano').value=new Date().getFullYear();
   document.getElementById('f-data').value='';
+  const foc=document.getElementById('f-ocorrencia'); if(foc) foc.value='';
+  const fga=document.getElementById('f-grp-auto'); if(fga) fga.textContent='';
   const fb=document.getElementById('f-filebox'); fb.textContent='Clique para anexar o PDF (vai pro Drive da Emergência)'; fb.classList.remove('on');
   document.getElementById('f-pdf').value='';
   document.getElementById('mov').classList.add('show'); document.body.style.overflow='hidden';
@@ -724,18 +765,22 @@ function onPdfPick(){
 function _fileB64(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]||''); r.onerror=rej; r.readAsDataURL(file); }); }
 async function salvarLancamento(){
   const grp=document.getElementById('f-grp').value;
-  const muni=document.getElementById('f-muni').value.trim();
-  if(!grp) return toast('Selecione o grupamento responsável.');
-  if(!muni) return toast('Informe o município.');
-  const g=GRUPOS.find(x=>x.gpr===grp);
+  const muni=document.getElementById('f-muni').value.trim().toUpperCase();
   const gerada=document.getElementById('f-data').value;
+  if(!muni) return toast('Informe o município.');
+  if(!grp) return toast('Grupamento responsável não definido (confira o município).');
+  if(!gerada) return toast('Informe a Data de Recebimento (ela calcula o vencimento).');
+  const g=GRUPOS.find(x=>x.gpr===grp);
+  const ocorrencia=document.getElementById('f-ocorrencia').value || null;
   const dados={
     tipo_demanda:'EMERGÊNCIA',
-    natureza:document.getElementById('f-modalidade').value.trim(),
+    natureza:document.getElementById('f-modalidade').value.trim().toUpperCase(),
     municipio:muni,
     fracao_responsavel:(g?g.comp:grp),
-    data_gerada:gerada,
-    info_complementares:document.getElementById('f-produto').value.trim()
+    data_gerada:gerada,                 // = Data de Recebimento (vencimento = +4 dias)
+    data_recebimento:gerada,            // enviado p/ a Etapa B (Apps Script persiste)
+    data_ocorrencia:ocorrencia,         // idem (informativo)
+    info_complementares:document.getElementById('f-produto').value.trim().toUpperCase()
   };
   const ano=document.getElementById('f-ano').value || (gerada?gerada.slice(0,4):new Date().getFullYear());
   const codigo=document.getElementById('f-codigo').value.trim();
