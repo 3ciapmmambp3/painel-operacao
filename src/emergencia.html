@@ -234,6 +234,7 @@
           <div class="filebox" id="f-filebox" onclick="document.getElementById('f-pdf').click()">Clique para anexar o PDF (vai pro Drive da Emergência)</div>
           <input id="f-pdf" type="file" accept="application/pdf" style="display:none" onchange="onPdfPick()"></div>
       </div>
+      <div id="f-msg" style="display:none;margin-top:12px;padding:10px 12px;border-radius:8px;font-weight:600;font-size:13px;line-height:1.4"></div>
       <div class="mfoot">
         <button class="btn-outline btn-sm" onclick="fecharLancamento()">Cancelar</button>
         <button class="btn-gold btn-sm" id="f-salvar" onclick="salvarLancamento()">Lançar demanda</button>
@@ -744,6 +745,15 @@ function _patchDoForm(){
     data_vencimento:venc, status_prazo:_statusPrazo(venc), fonte_painel:true
   };
 }
+// Mensagem dentro da caixa de preenchimento (verde = salvo, vermelho = erro).
+function fMsg(txt, ok){
+  const m=document.getElementById('f-msg'); if(!m) return;
+  m.textContent=txt; m.style.display='block';
+  m.style.background = ok ? 'rgba(123,160,91,.18)' : 'var(--danger-bg)';
+  m.style.color      = ok ? '#b9d49a' : '#ef9a9a';
+  m.style.border     = '1px solid ' + (ok ? 'rgba(123,160,91,.45)' : 'rgba(239,83,80,.4)');
+}
+function fMsgLimpar(){ const m=document.getElementById('f-msg'); if(m){ m.style.display='none'; m.textContent=''; } }
 async function _patchEmergencia(codigo, campos){
   const r=await fetch(`${API}/rest/v1/emergencia_demandas?codigo=eq.${encodeURIComponent(codigo)}`,
     { method:'PATCH', headers:{...H,'Prefer':'return=minimal'}, body:JSON.stringify({...campos, updated_at:new Date().toISOString()}) });
@@ -800,6 +810,7 @@ function abrirLancamento(d){
   fb.textContent = _editCodigo ? 'Na edição o anexo é mantido (trocar o PDF só por um novo lançamento).' : 'Clique para anexar o PDF (vai pro Drive da Emergência)';
   fb.classList.remove('on'); fb.style.pointerEvents = _editCodigo ? 'none' : ''; fb.style.opacity = _editCodigo ? '.55' : '';
   document.getElementById('f-pdf').value='';
+  fMsgLimpar();
   document.getElementById('mov').classList.add('show'); document.body.style.overflow='hidden';
 }
 function fecharLancamento(){ document.getElementById('mov').classList.remove('show'); document.body.style.overflow=''; }
@@ -820,7 +831,9 @@ async function salvarLancamento(){
   const protoNum=document.getElementById('f-codigo').value.trim();
   const ano=document.getElementById('f-ano').value || (gerada?gerada.slice(0,4):new Date().getFullYear());
   const btn=document.getElementById('f-salvar'); btn.disabled=true; const lbl=btn.textContent; btn.textContent='Salvando…';
+  fMsgLimpar();
   try{
+    let okMsg='';
     const campos=_patchDoForm();   // uppercase + datas + vencimento + fonte_painel=true
     const codigoFull = protoNum ? `${protoNum}/${ano}` : '';   // SEMPRE protocolo/ano (ex.: 264/2026)
     if(_editCodigo){
@@ -833,7 +846,7 @@ async function salvarLancamento(){
         if(/409|duplicate|unique|conflict/i.test(m)) throw new Error('Já existe uma demanda com o código '+novoCodigo+'. Ajuste o número ou remova a duplicada.');
         throw e;
       }
-      toast('Demanda atualizada: '+novoCodigo);
+      okMsg='Demanda atualizada: '+novoCodigo;
     } else {
       // NOVO: Apps Script (Drive/planilha/numeração) + enriquece painel-first.
       if(!codigoFull) throw new Error('Informe o Nº de Protocolo.');
@@ -849,11 +862,12 @@ async function salvarLancamento(){
       if(!j || !j.ok) throw new Error((j&&j.error)||'falha no lançamento');
       const cod=j.codigo || codigoFull;
       try{ if(cod) await _patchEmergencia(cod, campos); }catch(e){ console.warn('enrich painel-first', e); }
-      toast('Demanda lançada: '+(cod||''));
+      okMsg='Demanda lançada: '+(cod||'');
     }
-    fecharLancamento();
+    fMsg('✅ '+okMsg+' — salvo com sucesso.', true);
     await carregar();
-  }catch(e){ toast('Erro: '+(e.message||e)); }
+    setTimeout(fecharLancamento, 1800);
+  }catch(e){ fMsg('⚠️ '+(e.message||e), false); }
   finally{ btn.disabled=false; btn.textContent=lbl; }
 }
 
