@@ -335,18 +335,22 @@ let DADOS=[], PAGINA=1, F_STATUS='', F_SIT='', F_TIPO='', _debT=null;
 const POR_PAG=15;
 
 // ── Referências do GAIA/efetivo (p/ autuado, CPF, bens e situação oficiais + posto) ──
-let EFETIVO=[], GAIA_ATOS=[], GAIA_BY_AI=new Map(), _refsFeito=false;
+let EFETIVO=[], GAIA_ATOS=[], GAIA_BY_AI=new Map(), RATES={}, _refsFeito=false;
+function _fmtRS(v){ return 'R$ '+(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function _rsG(g){ const m=String(g&&g.data_abertura||'').match(/(\d{4})/); const t=m?(+RATES[+m[1]]||0):0; return t?(+g.valor_multa_simples_ufemg||0)*t:0; }
 function _norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z\s]/g,' ').replace(/\s+/g,' ').trim(); }
 function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
 async function carregarRefs(force){
   if(_refsFeito && !force) return;
   try{
-    const [re,rg]=await Promise.all([
+    const [re,rg,ru]=await Promise.all([
       fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}),
-      fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})})
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}),
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/ufemg_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})})
     ]);
     const je=await re.json(); EFETIVO=Array.isArray(je)?je:[];
     const jg=await rg.json(); GAIA_ATOS=Array.isArray(jg)?jg:[];
+    const ju=await ru.json(); RATES={}; (Array.isArray(ju)?ju:[]).forEach(x=>{ RATES[x.ano]=+x.valor_rs||0; });
   }catch(e){ /* mantém o que tiver; a tela funciona sem as referências */ }
   GAIA_BY_AI=new Map();
   GAIA_ATOS.forEach(a=>{ const k=_digs(a.num_ai); if(k) GAIA_BY_AI.set(k,a); });
@@ -583,7 +587,7 @@ function abrirDrw(id){
         + `<div><b>Autuado:</b> ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` <span class="mono">(${_e(g.doc_fiscalizado)})</span>`:''}</div>`
         + `<div><b>Situação:</b> ${_e(g.situacao_fiscalizacao||'—')}</div>`
         + `<div><b>Bens apreendidos:</b> ${_e(g.bem_apreendido||'—')}</div>`
-        + (g.valor_multa_simples_ufemg?`<div><b>Multa simples:</b> ${_e(String(g.valor_multa_simples_ufemg))} UFEMG</div>`:'')
+        + (g.valor_multa_simples_ufemg?`<div><b>Multa simples:</b> ${_e(String(g.valor_multa_simples_ufemg))} UFEMG${_rsG(g)?` (${_fmtRS(_rsG(g))})`:''}</div>`:'')
         + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:4px">Dados oficiais importados do GAIA — não editáveis aqui.</div>`
         + `</div>`
       : `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:var(--text-hint);font-size:11px">Sem correspondência no GAIA. Use <b>🔄 Atualizar do GAIA</b> para trazer autuado, bens e situação oficiais.</div>`);
