@@ -31,9 +31,10 @@ begin
   end if;
 
   v_por  := coalesce(p_por, o.atualizado_por, 'OS');
-  -- do "Grupamento de destino" usa só o trecho ANTES da primeira "/" (ex.: "5º Pel / 1º Gp / 3ª Cia MAmb" → "5º Pel")
-  v_nome := 'OS ' || lpad(o.numero::text, 3, '0') || '.3/' || o.ano || ' - ' || btrim(o.operacao)
-            || coalesce(' - ' || nullif(btrim(split_part(coalesce(o.grupamento,''), '/', 1)),''), '');
+  -- título = "OS nnn.3/ano - <nome da operação>" (o próprio nome digitado já traz o Pelotão quando se aplica).
+  -- Remove um "OS/O.S. nnn..." repetido no início do nome (evita duplicar o número).
+  v_nome := 'OS ' || lpad(o.numero::text, 3, '0') || '.3/' || o.ano || ' - '
+            || regexp_replace(btrim(o.operacao), '^\s*o\.?\s*s\.?\s*[0-9][0-9._/ ]*\s*[-–—]\s*', '', 'i');
 
   if exists (select 1 from public.operacoes where os_id = o.id) then
     -- já vinculada a esta OS → mantém em sincronia (OS é a fonte)
