@@ -34,10 +34,10 @@
   var API    = GAIA + '/fisc/atofiscalizacao/relatorio/';
 
   if (location.host.indexOf('ecosistemas.meioambiente.mg.gov.br') < 0){
-    alert('Abra o portal GAIA (Ecossistemas) e clique no 🤖 GAIA → Painel por lá.');
+    alert('Abra o portal GAIA (Ecossistemas) e clique no 🔄 GAIA → Painel por lá.');
     return;
   }
-  if (window.__gaiaRobo){ alert('O robô já está rodando. Aguarde terminar.'); return; }
+  if (window.__gaiaRobo){ alert('A atualização do GAIA já está em andamento. Aguarde terminar.'); return; }
   window.__gaiaRobo = true;
 
   var tok = null, amb = null;
@@ -49,7 +49,7 @@
   // ── Overlay de progresso ──────────────────────────────────────────────
   var box = document.createElement('div');
   box.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;width:340px;max-width:92vw;background:#13241b;color:#eaf1ec;border:1px solid #2f5e45;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.5);font:13px/1.5 Arial,Helvetica,sans-serif;overflow:hidden';
-  box.innerHTML = '<div style="background:#1f6b45;padding:10px 14px;font-weight:800">🤖 GAIA → Painel'
+  box.innerHTML = '<div style="background:#1f6b45;padding:10px 14px;font-weight:800">🔄 GAIA → Painel'
     + '<button id="gx" style="float:right;background:transparent;border:0;color:#fff;font-size:18px;line-height:1;cursor:pointer">✕</button></div>'
     + '<div style="padding:14px"><div id="gm">Procurando o relatório concluído…</div></div>';
   document.body.appendChild(box);
