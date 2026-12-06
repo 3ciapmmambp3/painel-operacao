@@ -31,8 +31,9 @@ begin
   end if;
 
   v_por  := coalesce(p_por, o.atualizado_por, 'OS');
+  -- do "Grupamento de destino" usa só o trecho ANTES da primeira "/" (ex.: "5º Pel / 1º Gp / 3ª Cia MAmb" → "5º Pel")
   v_nome := 'OS ' || lpad(o.numero::text, 3, '0') || '.3/' || o.ano || ' - ' || btrim(o.operacao)
-            || coalesce(' - ' || nullif(btrim(o.grupamento),''), '');
+            || coalesce(' - ' || nullif(btrim(split_part(coalesce(o.grupamento,''), '/', 1)),''), '');
 
   if exists (select 1 from public.operacoes where os_id = o.id) then
     -- já vinculada a esta OS → mantém em sincronia (OS é a fonte)
