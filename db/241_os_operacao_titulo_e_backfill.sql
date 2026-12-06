@@ -145,6 +145,14 @@ end $$;
 
 grant execute on function public.os_salvar(uuid, uuid, jsonb) to anon, authenticated;
 
+-- 3b) listar em ORDEM INVERSA (mais recentes primeiro) — Cadastro e Relatório
+create or replace function public.operacoes_listar()
+returns setof public.operacoes
+language sql stable security definer set search_path = public as $$
+  select * from public.operacoes where ativo = true order by inicio desc nulls last, nome;
+$$;
+grant execute on function public.operacoes_listar() to anon;
+
 -- 4) BACKFILL: OS não-PAF já autorizadas / aguardando execução (com nome de operação)
 select public._os_cadastrar_operacao(id, atualizado_por)
   from public.ordens_servico
