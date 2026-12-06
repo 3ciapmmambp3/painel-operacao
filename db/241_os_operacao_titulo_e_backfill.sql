@@ -146,11 +146,24 @@ end $$;
 
 grant execute on function public.os_salvar(uuid, uuid, jsonb) to anon, authenticated;
 
--- 3b) listar em ORDEM INVERSA (mais recentes primeiro) — Cadastro e Relatório
+-- 3b) listar por STATUS: Ativas (hoje) → Futuras → Encerradas/Concluídas.
+--     Dentro: ativas/encerradas mais recentes primeiro; futuras as mais próximas primeiro.
+--     "hoje" em horário local (BRT) p/ não virar o dia em UTC. Cadastro e Relatório.
 create or replace function public.operacoes_listar()
 returns setof public.operacoes
 language sql stable security definer set search_path = public as $$
-  select * from public.operacoes where ativo = true order by inicio desc nulls last, nome;
+  select o.* from public.operacoes o
+  where o.ativo = true
+  order by
+    case
+      when o.inicio is null or o.final is null then 0
+      when (now() at time zone 'America/Sao_Paulo')::date between o.inicio and o.final then 0   -- ativa hoje
+      when (now() at time zone 'America/Sao_Paulo')::date < o.inicio then 1                      -- futura
+      else 2                                                                                     -- encerrada/concluída
+    end,
+    case when (now() at time zone 'America/Sao_Paulo')::date < o.inicio then o.inicio end asc nulls last,  -- futuras: mais próximas primeiro
+    o.inicio desc nulls last,                                                                    -- ativas/encerradas: mais recentes primeiro
+    o.nome;
 $$;
 grant execute on function public.operacoes_listar() to anon;
 
