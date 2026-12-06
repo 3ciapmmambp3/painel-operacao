@@ -38,7 +38,7 @@
     const ws=wb.Sheets[wb.SheetNames.find(n=>/ato/i.test(n))||wb.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
     setSt(`Lidas ${rows.length} linhas do GAIA. Casando militares da 3ª Cia…`);
-    const payload=[]; let semMil=0;
+    const payload=[]; const fisc=[]; let semMil=0;
     for(const row of rows){
       const serv=String(row[GCOL.servidores]||'').trim(); if(!serv){ semMil++; continue; }
       const mil=[]; const seen=new Set();
@@ -47,16 +47,24 @@
       const grps=[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
       const o={militares:mil,grupamentos:grps,raw:{}};
       for(const k in GCOL){ let v=row[GCOL[k]]; if(k==='data_abertura') v=_dataISO(v); else if(/ufemg|latitude|longitude/.test(k)) v=(v===''?'':String(_numBR(v))); else v=(v==null?'':String(v).trim()); o[k]=v; }
-      if(!o.num_ai) continue; payload.push(o);
+      if(o.num_ato_fisc) fisc.push(o);   // TODOS os atos de fiscalização
+      if(o.num_ai) payload.push(o);      // só os que viraram auto de infração
     }
-    if(!payload.length){ setSt(`Nenhum ato com militar da 3ª Cia (${rows.length} lidas). Confira o efetivo.`); return {ins:0,upd:0,encontrados:0,semMil,lidas:rows.length}; }
+    if(!payload.length && !fisc.length){ setSt(`Nenhum ato com militar da 3ª Cia (${rows.length} lidas). Confira o efetivo.`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil,lidas:rows.length}; }
+    // 1) atos de fiscalização (todos) → gaia_fisc_importar
+    for(let i=0;i<fisc.length;i+=200){
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:fisc.slice(i,i+200)})});
+      const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      setSt(`Gravando fiscalizações… ${Math.min(i+200,fisc.length)}/${fisc.length}`);
+    }
+    // 2) autos de infração (com AI) → gaia_importar
     let ins=0,upd=0;
     for(let i=0;i<payload.length;i+=200){
       const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:payload.slice(i,i+200)})});
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
-      ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando… ${Math.min(i+200,payload.length)}/${payload.length}`);
+      ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando autos… ${Math.min(i+200,payload.length)}/${payload.length}`);
     }
-    return {ins,upd,encontrados:payload.length,semMil,lidas:rows.length};
+    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil,lidas:rows.length};
   }
 
   // ── UI (modal próprio, injetado) ──

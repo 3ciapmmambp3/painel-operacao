@@ -86,6 +86,7 @@
       {ic:'🛡️', t:'Operações POE', h:'painel.html?tab=operacoes'},
       {ic:'🌿', t:'Operações GDO Rural', h:'painel.html?tab=gdo-rural'},
       {ic:'📊', t:'Produtividade', h:'produtividade.html'},
+      {ic:'🌳', t:'GAIA · Atos de Fiscalização', h:'gaia-fiscalizacao-geral.html'},
       {ic:'🔴', t:'Análise Criminal', h:'analise-criminal.html'},
       {ic:'📑', t:'Relatório Consolidado GDO', h:'relatorio-gdo.html'},
       {ic:'🤝', t:'Visitas Tranquilizadoras', h:'analise-criminal.html?sub=visitas'},
