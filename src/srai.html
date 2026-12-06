@@ -114,6 +114,7 @@
       <button class="btn-outline btn-sm" onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
       <button class="btn-outline btn-sm" onclick="exportarExcel()" title="Baixar a lista em Excel">⬇️ Excel</button>
       <button class="btn-outline btn-sm" onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
+      <button class="btn-gold btn-sm" onclick="abrirGaiaUpd()" title="Atualizar os dados oficiais do GAIA (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
       <button class="btn-outline btn-sm" onclick="carregar()">↻ Atualizar</button>
     </div>
   </div>
@@ -284,6 +285,35 @@
   </div>
 </div>
 
+<div class="ov" id="ov-gaia" onclick="fecharGaiaUpd()"></div>
+<div class="drw" id="drw-gaia">
+  <div class="drw-hd"><h3>🔄 Atualizar dados do GAIA</h3><button class="x" onclick="fecharGaiaUpd()">×</button></div>
+  <div class="drw-bd">
+    <div class="notice">Os dados <b>oficiais</b> do GAIA (autuado, CPF, bens apreendidos e situação do auto) alimentam esta tela como <b>referência</b> — sem alterar o que foi preenchido no relatório de serviço. Qualquer militar do SRAI pode atualizar; a gravação é por <b>Nº do Auto</b>, então não duplica.</div>
+
+    <div style="margin-top:14px"><b style="color:var(--gold-light)">Opção 1 — 🤖 Robô (1 clique)</b>
+      <ol style="font-size:12.5px;line-height:1.8;color:var(--text-muted);padding-left:18px;margin:8px 0">
+        <li><b>Instalar (só 1 vez):</b> mostre os favoritos (<b>Ctrl+Shift+B</b>) e <b>arraste</b> este botão pra lá:
+          <div style="margin:8px 0 2px"><a id="gaia-bm" href="#" class="btn-gold btn-sm" style="text-decoration:none;display:inline-block" onclick="return false" draggable="true">🤖 GAIA → Painel</a> <span id="gaia-bm-st" style="font-size:11px;color:var(--text-hint)"></span></div>
+        </li>
+        <li>No <b>GAIA</b>, gere o <b>Relatório Unificado</b> da 3ª Cia e espere <b>Concluir</b>.</li>
+        <li>Logado no painel, clique no favorito <b>🤖 GAIA → Painel</b> na aba do GAIA.</li>
+      </ol>
+    </div>
+
+    <div style="margin-top:10px"><b style="color:var(--gold-light)">Opção 2 — ⬆️ Planilha (.xlsx)</b>
+      <div style="font-size:12.5px;color:var(--text-muted);margin:6px 0">Exporte o Relatório Unificado do GAIA e suba na página do dashboard:
+        <a href="gaia-fiscalizacao.html" target="_blank" rel="noopener" style="color:var(--gold-light)">Abrir GAIA · Fiscalização ↗</a></div>
+    </div>
+
+    <div class="hint" style="margin-top:12px">Depois de atualizar (robô ou planilha), clique abaixo para recarregar esta lista com os dados novos.</div>
+  </div>
+  <div class="drw-ft">
+    <button class="btn-outline btn-sm" onclick="fecharGaiaUpd()">Fechar</button>
+    <button class="btn-gold btn-sm" onclick="recarregarGaia(this)">↻ Recarregar com dados do GAIA</button>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -303,6 +333,36 @@ function podeSrai(s){
 
 let DADOS=[], PAGINA=1, F_STATUS='', F_SIT='', F_TIPO='', _debT=null;
 const POR_PAG=15;
+
+// ── Referências do GAIA/efetivo (p/ autuado, CPF, bens e situação oficiais + posto) ──
+let EFETIVO=[], GAIA_ATOS=[], GAIA_BY_AI=new Map(), _refsFeito=false;
+function _norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z\s]/g,' ').replace(/\s+/g,' ').trim(); }
+function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
+async function carregarRefs(force){
+  if(_refsFeito && !force) return;
+  try{
+    const [re,rg]=await Promise.all([
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}),
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})})
+    ]);
+    const je=await re.json(); EFETIVO=Array.isArray(je)?je:[];
+    const jg=await rg.json(); GAIA_ATOS=Array.isArray(jg)?jg:[];
+  }catch(e){ /* mantém o que tiver; a tela funciona sem as referências */ }
+  GAIA_BY_AI=new Map();
+  GAIA_ATOS.forEach(a=>{ const k=_digs(a.num_ai); if(k) GAIA_BY_AI.set(k,a); });
+  _refsFeito=true;
+}
+// ato oficial do GAIA correspondente ao registro da SRAI (cruza pelo nº do auto)
+function _gaia(d){ const k=_digs(d&&d.numero_auto); return k?(GAIA_BY_AI.get(k)||null):null; }
+// posto/graduação do militar, casando o nome com o efetivo
+function _postoDe(nome){
+  if(!nome) return ''; const alvo=_norm(nome); const gt=new Set(_toks(nome)); if(!gt.size) return '';
+  let best=null,bn=0;
+  for(const m of EFETIVO){ const mt=_toks(m.nome_completo||m.nome_guerra||''); if(!mt.length) continue; let sh=0; for(const t of mt) if(gt.has(t)) sh++; const ex=_norm(m.nome_completo||'')===alvo||_norm(m.nome_guerra||'')===alvo; if((ex||sh>=2)&&sh>bn){ best=m; bn=sh; } }
+  return best ? (best.posto_graduacao||'') : '';
+}
+// tem bem apreendido de verdade no auto do GAIA?
+function _gaiaTemBem(g){ const v=g?String(g.bem_apreendido||'').trim():''; return !!v && !/^(n[ãa]o|nenhum|sem|0|-)$/i.test(v); }
 
 function toast(msg,err){ const t=document.getElementById('toast'); t.textContent=msg; t.className=err?'err show':'show'; setTimeout(()=>t.className=err?'err':'',3200); }
 
@@ -354,6 +414,7 @@ async function carregar(){
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
+    await carregarRefs();
     PAGINA=1; atualizarKpis(); render();
   }catch(e){
     document.getElementById('lista').innerHTML=`<div class="loading err">Erro ao carregar: ${_e(e.message)}</div>`;
@@ -406,6 +467,7 @@ function render(){
     <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Comandante</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
     </tr></thead><tbody>`;
   pagina.forEach(d=>{
+    const g=_gaia(d);
     const notif = d.notificado_em ? ' notif' : '';
     const stHtml = d.status==='concluido'
       ? `<span class="st conc${notif}">✅ Concluído${d.notificado_em?' · avisado':''}</span>`
@@ -416,19 +478,27 @@ function render(){
     const bensCell = d.bens_apreendidos==='Sim'
       ? `<span style="color:#ffb74d" title="${_e(d.bens_descricao||'')}">Sim${d.bens_descricao?' ⓘ':''}</span>`
       : (d.bens_apreendidos==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
+    const _temG=_gaiaTemBem(g);
+    const bensG = _temG ? ` <span title="No auto (GAIA): ${_e(g.bem_apreendido)}" style="color:var(--gold-light);cursor:help">⚖️</span>` : '';
+    let bensWarn='';
+    if(g){ if(d.bens_apreendidos==='Sim' && !_temG) bensWarn=' <span title="O relatório indica bens, mas o auto no GAIA não tem bem apreendido" style="color:var(--danger);cursor:help">⚠️</span>';
+      else if(d.bens_apreendidos==='Não' && _temG) bensWarn=' <span title="O GAIA tem bem apreendido, mas o relatório diz Não" style="color:var(--danger);cursor:help">⚠️</span>'; }
+    const autuadoSub = g && (g.fiscalizado||g.doc_fiscalizado)
+      ? `<div style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px" title="Autuado (GAIA): ${_e((g.fiscalizado||'')+(g.doc_fiscalizado?(' · '+g.doc_fiscalizado):''))}">👤 ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` · ${_e(g.doc_fiscalizado)}`:''}</div>`
+      : '';
     const penCell = d.penalidade_advertencia==='Sim'
       ? '<span style="color:#ffb74d;font-weight:700">Sim</span>'
       : (d.penalidade_advertencia==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
     const anexoLink = d.anexo_link ? ` <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Baixar arquivo de postagem">📎</a>` : '';
     const postTip = (d.data_postagem||d.data_cientificacao) ? `Postagem: ${_dBR(d.data_postagem)} · Cientificação: ${_dBR(d.data_cientificacao)}` : '';
     html+=`<tr style="cursor:pointer" onclick='abrirDrw("${d.id}")'>
-      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div></td>
+      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div>${autuadoSub}</td>
       <td class="mono" style="white-space:nowrap">${_dBR(d.data_relatorio||d.data_auto)}</td>
       <td style="font-size:11.5px">${_e(_grpNome(d.grupamento))}</td>
       <td style="font-size:11.5px">${_e(_cmt(d))}</td>
       <td style="font-size:11px" title="${_e(d.tipo_cientificacao||'')}">${tipoCell}</td>
       <td style="text-align:center;font-size:11.5px">${penCell}</td>
-      <td style="font-size:11.5px">${bensCell}</td>
+      <td style="font-size:11.5px">${bensCell}${bensG}${bensWarn}</td>
       <td>${_sitBadge(d.situacao)}</td>
       <td title="${_e(postTip)}">${stHtml}</td>
       <td style="text-align:center;width:40px"><button class="btn-gold btn-sm" title="${d.status==='concluido'?'Editar':'Preencher'}" onclick='event.stopPropagation();abrirDrw("${d.id}")' style="padding:6px 9px;line-height:1">✏️</button></td>
@@ -478,7 +548,7 @@ function _grpNome(g){
   return _grpMini(s);
 }
 // Comandante da equipe (ou o militar da linha importada)
-function _cmt(d){ if(d.comandante) return _soNome(d.comandante); if(d.origem_militar) return _soNome(d.origem_militar); return '—'; }
+function _cmt(d){ const raw=d.comandante||d.origem_militar||''; const n=raw?_soNome(raw):''; if(!n) return '—'; const p=_postoDe(raw); return p?`${p} ${n}`:n; }
 // Badge colorido da Situação do Processo
 function _sitBadge(s){
   if(!s) return '<span style="color:var(--text-hint)">—</span>';
@@ -500,12 +570,23 @@ function abrirDrw(id){
   const d=DADOS.find(x=>x.id===id); if(!d) return;
   EDIT_ID=id;
   ANEXO_NOVO=null;
+  const g=_gaia(d);
   document.getElementById('drw-tit').textContent = d.status==='concluido'?'Editar auto de infração':'Preencher auto de infração';
   document.getElementById('drw-orig').innerHTML =
     `<div><b>Nº Auto:</b> ${_e(d.numero_auto)} &nbsp;·&nbsp; <b>Data:</b> ${_dBR(d.data_relatorio||d.data_auto)}</div>`+
     `<div><b>Grupamento:</b> ${_e(d.grupamento||'—')}</div>`+
     `<div><b>REDS:</b> ${_e(d.numero_reds||'—')}</div>`+
-    `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`;
+    `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`+
+    (g
+      ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">`
+        + `<b style="color:var(--gold-light)">📋 No auto (GAIA · oficial)</b>`
+        + `<div><b>Autuado:</b> ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` <span class="mono">(${_e(g.doc_fiscalizado)})</span>`:''}</div>`
+        + `<div><b>Situação:</b> ${_e(g.situacao_fiscalizacao||'—')}</div>`
+        + `<div><b>Bens apreendidos:</b> ${_e(g.bem_apreendido||'—')}</div>`
+        + (g.valor_multa_simples_ufemg?`<div><b>Multa simples:</b> ${_e(String(g.valor_multa_simples_ufemg))} UFEMG</div>`:'')
+        + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:4px">Dados oficiais importados do GAIA — não editáveis aqui.</div>`
+        + `</div>`
+      : `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:var(--text-hint);font-size:11px">Sem correspondência no GAIA. Use <b>🔄 Atualizar do GAIA</b> para trazer autuado, bens e situação oficiais.</div>`);
   // Tipo de Cientificação — preserva valor fora da lista (ex.: importado "Imediata"/"Posterior")
   const selTipo=document.getElementById('e-tipo');
   Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
@@ -657,6 +738,25 @@ function abrirImport(){
   document.getElementById('ov-imp').classList.add('open'); document.getElementById('drw-imp').classList.add('open');
 }
 function fecharImport(){ document.getElementById('ov-imp').classList.remove('open'); document.getElementById('drw-imp').classList.remove('open'); }
+
+// ── Atualizar do GAIA ──
+let _gaiaBmPronto=false;
+function abrirGaiaUpd(){ document.getElementById('ov-gaia').classList.add('open'); document.getElementById('drw-gaia').classList.add('open'); montarBookmarkletSrai(); }
+function fecharGaiaUpd(){ document.getElementById('ov-gaia').classList.remove('open'); document.getElementById('drw-gaia').classList.remove('open'); }
+async function montarBookmarkletSrai(){
+  if(_gaiaBmPronto) return; const a=document.getElementById('gaia-bm'), st=document.getElementById('gaia-bm-st');
+  try{
+    let src=await (await fetch('gaia-robo.js',{cache:'no-store'})).text();
+    src=src.split('__PAINEL_ORIGIN__').join(location.origin);
+    a.href='javascript:'+encodeURIComponent(src); _gaiaBmPronto=true; if(st) st.textContent='← arraste para os favoritos';
+  }catch(e){ if(st) st.textContent='(recarregue a página se o atalho não montar)'; }
+}
+async function recarregarGaia(btn){
+  const t0=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Recarregando…'; }
+  try{ await carregarRefs(true); atualizarKpis(); render(); toast(`Dados do GAIA atualizados (${GAIA_BY_AI.size} autos oficiais).`); }
+  catch(e){ toast('Erro ao recarregar: '+e.message, true); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent=t0; } }
+}
 function _impNorm(k){ return String(k||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim(); }
 function _pick(obj, ...needles){
   for(const k of Object.keys(obj)){ const kk=_impNorm(k); for(const n of needles){ if(kk.includes(n)) return obj[k]; } }
