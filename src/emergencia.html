@@ -610,11 +610,12 @@ function abrir(d){
   document.getElementById('d-body').innerHTML =
     `<div class="grpline"><svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
        <span style="flex:1"><b>Fração responsável:</b> ${_fracLabel(d)}</span></div>`+
+    (GERIR ? `<div style="margin:0 0 12px"><button class="btn-gold btn-sm" onclick="abrirLancamento(atual)">✏️ Editar demanda</button></div>` : '')+
     `<dl class="dl">`+
       di('Tipo', d.tipo_demanda)+
       di('Modalidade do acidente', d.natureza)+
       di('Município', d.municipio)+
-      di('Data de Recebimento', fmtData(d.data_gerada))+
+      di('Data de Recebimento', fmtData(d.data_recebimento||d.data_gerada))+
       (d.data_ocorrencia?di('Data da Ocorrência', fmtData(d.data_ocorrencia)):'')+
       di('Vencimento', fmtData(d.data_vencimento))+
       di('Status do prazo', d.status_prazo || pr.txt)+
@@ -722,7 +723,32 @@ function lancarGrpOptions(){
   });
   return html;
 }
-let _pdfSel = null;
+let _pdfSel = null, _editCodigo = null;
+// Vencimento = Data de Recebimento + 4 dias.
+function _calcVenc(iso){ if(!iso) return null; const d=new Date(String(iso).slice(0,10)+'T00:00:00'); if(isNaN(d)) return null; d.setDate(d.getDate()+4); const off=d.getTimezoneOffset(); return new Date(d.getTime()-off*60000).toISOString().slice(0,10); }
+function _statusPrazo(vencISO){ if(!vencISO) return null; const p=new Date(vencISO+'T00:00:00'); return Math.round((p-hoje0())/86400000)<0 ? 'ATRASADO' : 'NO PRAZO'; }
+// Campos que o painel grava direto (painel-first) a partir do formulário.
+function _patchDoForm(){
+  const grp=document.getElementById('f-grp').value;
+  const g=GRUPOS.find(x=>x.gpr===grp);
+  const muni=document.getElementById('f-muni').value.trim().toUpperCase();
+  const gerada=document.getElementById('f-data').value;
+  const venc=_calcVenc(gerada);
+  return {
+    municipio:muni,
+    natureza:document.getElementById('f-modalidade').value.trim().toUpperCase(),
+    info_complementares:document.getElementById('f-produto').value.trim().toUpperCase(),
+    gp_responsavel:grp, grupamento_completo:(g?g.comp:null), fracao_responsavel:(g?g.comp:grp),
+    data_recebimento:gerada, data_gerada:gerada,
+    data_ocorrencia:(document.getElementById('f-ocorrencia').value||null),
+    data_vencimento:venc, status_prazo:_statusPrazo(venc), fonte_painel:true
+  };
+}
+async function _patchEmergencia(codigo, campos){
+  const r=await fetch(`${API}/rest/v1/emergencia_demandas?codigo=eq.${encodeURIComponent(codigo)}`,
+    { method:'PATCH', headers:{...H,'Prefer':'return=minimal'}, body:JSON.stringify({...campos, updated_at:new Date().toISOString()}) });
+  if(!r.ok) throw new Error('PATCH '+r.status+' '+(await r.text()));
+}
 // Grupamento responsável automático a partir do município digitado.
 function onMuniLancamento(){
   const muni = document.getElementById('f-muni').value.trim();
@@ -741,17 +767,38 @@ function onMuniLancamento(){
     auto.style.color = 'var(--text-hint)';
   }
 }
-function abrirLancamento(){
-  if(!AUTO_URL) return toast('Lançamento manual ainda não configurado (publique o Web App AutomaçãoCastro e preencha AUTOMACAO_CASTRO_URL).');
+function abrirLancamento(d){
+  _editCodigo = (d && d.codigo) ? d.codigo : null;
+  if(!_editCodigo && !AUTO_URL) return toast('Lançamento manual ainda não configurado (publique o Web App AutomaçãoCastro e preencha AUTOMACAO_CASTRO_URL).');
   _pdfSel=null;
   const g=document.getElementById('f-grp'); g.innerHTML=lancarGrpOptions();
-  const selGrp=_selVal('sel-grp'); if(selGrp && selGrp!=='all') g.value=selGrp;
-  ['f-codigo','f-modalidade','f-produto','f-muni'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
-  document.getElementById('f-ano').value=new Date().getFullYear();
-  document.getElementById('f-data').value='';
-  const foc=document.getElementById('f-ocorrencia'); if(foc) foc.value='';
+  const setGrp=(gpr)=>{ if(!gpr) return; if(!Array.from(g.options).some(o=>o.value===gpr)){ const gg=GRUPOS.find(x=>x.gpr===gpr); const o=document.createElement('option'); o.value=gpr; o.textContent=_grafiaGP((gg&&gg.comp)||gpr)||gpr; g.appendChild(o); } g.value=gpr; };
+  const hb=document.querySelector('#mov .mh b'); const sv=document.getElementById('f-salvar');
   const fga=document.getElementById('f-grp-auto'); if(fga) fga.textContent='';
-  const fb=document.getElementById('f-filebox'); fb.textContent='Clique para anexar o PDF (vai pro Drive da Emergência)'; fb.classList.remove('on');
+  if(d){
+    const [proto,ano]=String(d.codigo||'').split('/');
+    document.getElementById('f-codigo').value=proto||'';
+    document.getElementById('f-ano').value=ano||new Date().getFullYear();
+    document.getElementById('f-muni').value=d.municipio||'';
+    document.getElementById('f-modalidade').value=d.natureza||'';
+    document.getElementById('f-produto').value=d.info_complementares||'';
+    document.getElementById('f-data').value=String(d.data_recebimento||d.data_gerada||'').slice(0,10);
+    document.getElementById('f-ocorrencia').value=String(d.data_ocorrencia||'').slice(0,10);
+    setGrp(d.gp_responsavel);   // mantém o grupamento salvo (pode ter sido redirecionado pelo Aux P3)
+    if(hb) hb.textContent='Editar · Emergência Ambiental';
+    if(sv) sv.textContent='Salvar alterações';
+  } else {
+    const selGrp=_selVal('sel-grp'); if(selGrp && selGrp!=='all') g.value=selGrp;
+    ['f-codigo','f-modalidade','f-produto','f-muni'].forEach(id=>{const e=document.getElementById(id); if(e)e.value='';});
+    document.getElementById('f-ano').value=new Date().getFullYear();
+    document.getElementById('f-data').value='';
+    document.getElementById('f-ocorrencia').value='';
+    if(hb) hb.textContent='Novo lançamento · Emergência Ambiental';
+    if(sv) sv.textContent='Lançar demanda';
+  }
+  const fb=document.getElementById('f-filebox');
+  fb.textContent = _editCodigo ? 'Na edição o anexo é mantido (trocar o PDF só por um novo lançamento).' : 'Clique para anexar o PDF (vai pro Drive da Emergência)';
+  fb.classList.remove('on'); fb.style.pointerEvents = _editCodigo ? 'none' : ''; fb.style.opacity = _editCodigo ? '.55' : '';
   document.getElementById('f-pdf').value='';
   document.getElementById('mov').classList.add('show'); document.body.style.overflow='hidden';
 }
@@ -770,31 +817,32 @@ async function salvarLancamento(){
   if(!muni) return toast('Informe o município.');
   if(!grp) return toast('Grupamento responsável não definido (confira o município).');
   if(!gerada) return toast('Informe a Data de Recebimento (ela calcula o vencimento).');
-  const g=GRUPOS.find(x=>x.gpr===grp);
-  const ocorrencia=document.getElementById('f-ocorrencia').value || null;
-  const dados={
-    tipo_demanda:'EMERGÊNCIA',
-    natureza:document.getElementById('f-modalidade').value.trim().toUpperCase(),
-    municipio:muni,
-    fracao_responsavel:(g?g.comp:grp),
-    data_gerada:gerada,                 // = Data de Recebimento (vencimento = +4 dias)
-    data_recebimento:gerada,            // enviado p/ a Etapa B (Apps Script persiste)
-    data_ocorrencia:ocorrencia,         // idem (informativo)
-    info_complementares:document.getElementById('f-produto').value.trim().toUpperCase()
-  };
+  const protoNum=document.getElementById('f-codigo').value.trim();
   const ano=document.getElementById('f-ano').value || (gerada?gerada.slice(0,4):new Date().getFullYear());
-  const codigo=document.getElementById('f-codigo').value.trim();
-  const payload={ action:'lancar', fonte:FONTE, dados, ano:String(ano), codigo, por:{matricula:(S&&S.matricula)||'', nome:MILITAR} };
-  const btn=document.getElementById('f-salvar'); btn.disabled=true; const lbl=btn.textContent; btn.textContent='Enviando…';
+  const btn=document.getElementById('f-salvar'); btn.disabled=true; const lbl=btn.textContent; btn.textContent='Salvando…';
   try{
-    if(_pdfSel){
-      if(_pdfSel.size > 25*1024*1024) throw new Error('PDF acima de 25 MB.');
-      payload.pdf={ name:_pdfSel.name, mime:_pdfSel.type||'application/pdf', dataBase64:await _fileB64(_pdfSel) };
+    const campos=_patchDoForm();   // uppercase + datas + vencimento + fonte_painel=true
+    if(_editCodigo){
+      // EDIÇÃO painel-first: grava direto no Supabase (o sync não sobrescreve fonte_painel).
+      const novoCodigo = protoNum ? `${protoNum}/${ano}` : _editCodigo;
+      await _patchEmergencia(_editCodigo, {...campos, codigo:novoCodigo});
+      toast('Demanda atualizada: '+novoCodigo);
+    } else {
+      // NOVO: Apps Script (Drive/planilha/numeração) + enriquece painel-first.
+      const g=GRUPOS.find(x=>x.gpr===grp);
+      const dados={ tipo_demanda:'EMERGÊNCIA', natureza:campos.natureza, municipio:muni, fracao_responsavel:(g?g.comp:grp), data_gerada:gerada, info_complementares:campos.info_complementares };
+      const payload={ action:'lancar', fonte:FONTE, dados, ano:String(ano), codigo:protoNum, por:{matricula:(S&&S.matricula)||'', nome:MILITAR} };
+      if(_pdfSel){
+        if(_pdfSel.size > 25*1024*1024) throw new Error('PDF acima de 25 MB.');
+        payload.pdf={ name:_pdfSel.name, mime:_pdfSel.type||'application/pdf', dataBase64:await _fileB64(_pdfSel) };
+      }
+      const r=await fetch(AUTO_URL,{ method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload) });
+      const j=await r.json();
+      if(!j || !j.ok) throw new Error((j&&j.error)||'falha no lançamento');
+      const cod=j.codigo || (protoNum?`${protoNum}/${ano}`:'');
+      try{ if(cod) await _patchEmergencia(cod, campos); }catch(e){ console.warn('enrich painel-first', e); }
+      toast('Demanda lançada: '+(cod||''));
     }
-    const r=await fetch(AUTO_URL,{ method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload) });
-    const j=await r.json();
-    if(!j || !j.ok) throw new Error((j&&j.error)||'falha no lançamento');
-    toast('Demanda lançada: '+j.codigo);
     fecharLancamento();
     await carregar();
   }catch(e){ toast('Erro: '+(e.message||e)); }
