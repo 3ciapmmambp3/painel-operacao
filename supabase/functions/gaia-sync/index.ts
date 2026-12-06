@@ -177,11 +177,12 @@ Deno.serve(async (req) => {
       }
       if (!ticket) return json(400, { erro: "ticket ausente." });
 
-      // aguarda concluir (até ~100s); se passar, devolve o ticket p/ o painel chamar 'baixar' depois
-      const limite = Date.now() + 100_000;
+      // aguarda só ~20s por chamada (não estoura o gateway); se não ficou pronto,
+      // devolve o ticket + progresso e o painel chama 'baixar' de novo.
+      const limite = Date.now() + 20_000;
       let st = await statusTicket(tk, ticket);
       while (st.status !== "CONCLUIDO" && st.status !== "ERRO" && Date.now() < limite) {
-        await sleep(3500);
+        await sleep(3000);
         st = await statusTicket(tk, ticket);
       }
       if (st.status === "ERRO") return json(502, { ok: false, erro: "O GAIA retornou ERRO ao gerar o relatório. Tente um período menor." });
