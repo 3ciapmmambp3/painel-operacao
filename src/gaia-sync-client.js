@@ -74,11 +74,11 @@
   function _busy(on){ const b=document.getElementById('gsync-bar'); if(b) b.style.display=on?'block':'none'; }
 
   function _telaProgresso(){
-    _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Robô no servidor — login, geração e importação automáticas.</div><div id="gsync-msg">Conectando ao GAIA…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
+    _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Atualização automática no servidor — login, geração e importação, sem você abrir o GAIA.</div><div id="gsync-msg">Conectando ao GAIA…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
     _busy(true);
   }
   function _telaCadastro(aviso){
-    _open('<h3>🔐 Cadastrar acesso do GAIA</h3><div class="sub">Sua credencial do portal GAIA (CPF + senha) para o robô atualizar por você. A senha vai <b>cifrada</b> para o servidor — o painel nunca a guarda nem exibe.</div>'
+    _open('<h3>🔐 Cadastrar acesso do GAIA</h3><div class="sub">Sua credencial do portal GAIA (CPF + senha) para a atualização automática por você. A senha vai <b>cifrada</b> para o servidor — o painel nunca a guarda nem exibe.</div>'
       +(aviso?`<div class="sub" style="color:var(--warn,#ffb74d)">${_e(aviso)}</div>`:'')
       +'<label>CPF</label><input id="gsync-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">'
       +'<label>Senha do GAIA</label><input id="gsync-sen" type="password" placeholder="sua senha do portal" autocomplete="off">'
