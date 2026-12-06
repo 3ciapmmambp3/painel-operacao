@@ -822,16 +822,24 @@ async function salvarLancamento(){
   const btn=document.getElementById('f-salvar'); btn.disabled=true; const lbl=btn.textContent; btn.textContent='Salvando…';
   try{
     const campos=_patchDoForm();   // uppercase + datas + vencimento + fonte_painel=true
+    const codigoFull = protoNum ? `${protoNum}/${ano}` : '';   // SEMPRE protocolo/ano (ex.: 264/2026)
     if(_editCodigo){
       // EDIÇÃO painel-first: grava direto no Supabase (o sync não sobrescreve fonte_painel).
-      const novoCodigo = protoNum ? `${protoNum}/${ano}` : _editCodigo;
-      await _patchEmergencia(_editCodigo, {...campos, codigo:novoCodigo});
+      const novoCodigo = codigoFull || _editCodigo;
+      try{
+        await _patchEmergencia(_editCodigo, {...campos, codigo:novoCodigo});
+      }catch(e){
+        const m=String(e.message||e);
+        if(/409|duplicate|unique|conflict/i.test(m)) throw new Error('Já existe uma demanda com o código '+novoCodigo+'. Ajuste o número ou remova a duplicada.');
+        throw e;
+      }
       toast('Demanda atualizada: '+novoCodigo);
     } else {
       // NOVO: Apps Script (Drive/planilha/numeração) + enriquece painel-first.
+      if(!codigoFull) throw new Error('Informe o Nº de Protocolo.');
       const g=GRUPOS.find(x=>x.gpr===grp);
       const dados={ tipo_demanda:'EMERGÊNCIA', natureza:campos.natureza, municipio:muni, fracao_responsavel:(g?g.comp:grp), data_gerada:gerada, info_complementares:campos.info_complementares };
-      const payload={ action:'lancar', fonte:FONTE, dados, ano:String(ano), codigo:protoNum, por:{matricula:(S&&S.matricula)||'', nome:MILITAR} };
+      const payload={ action:'lancar', fonte:FONTE, dados, ano:String(ano), codigo:codigoFull, por:{matricula:(S&&S.matricula)||'', nome:MILITAR} };
       if(_pdfSel){
         if(_pdfSel.size > 25*1024*1024) throw new Error('PDF acima de 25 MB.');
         payload.pdf={ name:_pdfSel.name, mime:_pdfSel.type||'application/pdf', dataBase64:await _fileB64(_pdfSel) };
@@ -839,7 +847,7 @@ async function salvarLancamento(){
       const r=await fetch(AUTO_URL,{ method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify(payload) });
       const j=await r.json();
       if(!j || !j.ok) throw new Error((j&&j.error)||'falha no lançamento');
-      const cod=j.codigo || (protoNum?`${protoNum}/${ano}`:'');
+      const cod=j.codigo || codigoFull;
       try{ if(cod) await _patchEmergencia(cod, campos); }catch(e){ console.warn('enrich painel-first', e); }
       toast('Demanda lançada: '+(cod||''));
     }
