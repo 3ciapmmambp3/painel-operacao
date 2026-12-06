@@ -81,6 +81,13 @@
   .noperm{max-width:520px;margin:60px auto;text-align:center;color:var(--text-muted);font-size:14px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:40px 28px}
 
   /* toast */
+  .msel{position:relative;display:inline-block}
+  .msel>summary{list-style:none;cursor:pointer;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 11px;color:var(--text-white);font-size:12.5px;min-width:86px}
+  .msel>summary::-webkit-details-marker{display:none}
+  .msel[open]>summary{border-color:var(--gold)}
+  .msel-pop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;background:var(--bg-card);border:1px solid var(--border-mid);border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:grid;grid-template-columns:1fr 1fr;gap:1px}
+  .msel-pop label{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 7px;border-radius:5px;cursor:pointer;white-space:nowrap;color:var(--text-white)}
+  .msel-pop label:hover{background:var(--gold-bg)}
   #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:var(--bg-card);border:1px solid var(--gold-border);border-left:3px solid var(--gold);color:var(--text-white);padding:12px 18px;border-radius:10px;font-size:13px;z-index:10001;opacity:0;transition:all .25s;pointer-events:none;max-width:90vw}
   #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   #toast.err{border-left-color:var(--danger);border-color:var(--danger)}
@@ -122,10 +129,6 @@
     <input id="f-busca" placeholder="Nº do auto, REDS ou ato…" oninput="debFiltro()">
     <span class="lbl">Grupamento</span>
     <select id="f-grup" onchange="carregar()"><option value="">Todos</option></select>
-    <span class="lbl">Ano</span>
-    <select id="f-ano" onchange="carregar()"><option value="">Todos</option></select>
-    <span class="lbl">Mês</span>
-    <select id="f-mes" onchange="carregar()"><option value="">Todos</option></select>
     <span class="lbl">Situação</span>
     <select id="f-sit" onchange="aplicarFiltroLocal()">
       <option value="">Todas</option>
@@ -136,7 +139,7 @@
       <option>Advertência Regularizada</option>
       <option>Cancelado</option>
     </select>
-    <span class="lbl">Tipo</span>
+    <span class="lbl">Tipo de Cientificação</span>
     <select id="f-tipo" onchange="aplicarFiltroLocal()">
       <option value="">Todos</option>
       <option>Cientificação imediata</option>
@@ -144,6 +147,14 @@
       <option>Cientificação eletrônica sem adesão prévia</option>
       <option>Cientificação por termo de ofício</option>
     </select>
+    <span class="lbl">Mês</span>
+    <details class="msel" id="f-mes-wrap"><summary id="f-mes-sum">Todos</summary><div class="msel-pop" id="f-mes-pop"></div></details>
+    <span class="lbl">Ano</span>
+    <select id="f-ano" onchange="carregar()"><option value="">Todos</option></select>
+    <span class="lbl">De</span>
+    <input id="f-di" type="date" onchange="aplicarFiltroLocal()" style="width:148px">
+    <span class="lbl">Até</span>
+    <input id="f-df" type="date" onchange="aplicarFiltroLocal()" style="width:148px">
     <span class="sp"></span>
   </div>
 
@@ -302,8 +313,9 @@ function boot(){
   // Ano / grupamento
   const selAno=document.getElementById('f-ano'); const ehAgora=new Date().getFullYear();
   for(let a=ehAgora;a>=2024;a--){ selAno.insertAdjacentHTML('beforeend',`<option value="${a}">${a}</option>`); }
-  const selMes=document.getElementById('f-mes'); const MES=['01 Jan','02 Fev','03 Mar','04 Abr','05 Mai','06 Jun','07 Jul','08 Ago','09 Set','10 Out','11 Nov','12 Dez'];
-  MES.forEach((m,i)=> selMes.insertAdjacentHTML('beforeend',`<option value="${i+1}">${m}</option>`));
+  const MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const pop=document.getElementById('f-mes-pop');
+  pop.innerHTML=MES.map((m,i)=>`<label><input type="checkbox" value="${i+1}" onchange="onMesChange()">${m}</label>`).join('');
   const selG=document.getElementById('f-grup');
   (typeof GRUPAMENTOS_PADRAO!=='undefined'?GRUPAMENTOS_PADRAO:[]).filter(g=>g!=='ADM').forEach(g=>{
     selG.insertAdjacentHTML('beforeend',`<option value="${_e(g)}">${_e(grupLabelCurto(g))}</option>`);
@@ -312,7 +324,11 @@ function boot(){
   carregar();
 }
 
-function debFiltro(){ clearTimeout(_debT); _debT=setTimeout(carregar,350); }
+function debFiltro(){ clearTimeout(_debT); _debT=setTimeout(aplicarFiltroLocal,300); }
+function onMesChange(){ atualizarResumoMes(); aplicarFiltroLocal(); }
+function mesesSelecionados(){ return Array.from(document.querySelectorAll('#f-mes-pop input:checked')).map(c=>+c.value); }
+function atualizarResumoMes(){ const n=mesesSelecionados().length; document.getElementById('f-mes-sum').textContent = n===0?'Todos':(n===1?['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][mesesSelecionados()[0]]:n+' meses'); }
+function _digs(s){ return String(s==null?'':s).replace(/\D/g,''); }
 
 function setStatus(st){
   F_STATUS=st; PAGINA=1;
@@ -325,40 +341,56 @@ function setStatus(st){
 async function carregar(){
   document.getElementById('lista').innerHTML='<div class="loading">Carregando…</div>';
   document.getElementById('pager').style.display='none';
+  // Grupamento e Ano narrowam no servidor; o resto (mês, situação, tipo, busca,
+  // intervalo de datas) é filtrado no cliente — KPIs recalculados aqui.
   const filtros={
-    status:'', // status filtramos no cliente p/ os KPIs refletirem o todo
+    status:'',
     grupamento:document.getElementById('f-grup').value||'',
     ano:document.getElementById('f-ano').value||'',
-    mes:document.getElementById('f-mes').value||'',
-    busca:document.getElementById('f-busca').value.trim()
+    mes:'', busca:''
   };
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_filtros:filtros})});
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
-    const k=j.kpis||{};
-    document.getElementById('k-total').textContent=k.total??DADOS.length;
-    document.getElementById('k-pend').textContent=k.pendentes??'—';
-    document.getElementById('k-conc').textContent=k.concluidos??'—';
-    PAGINA=1; render();
+    PAGINA=1; atualizarKpis(); render();
   }catch(e){
     document.getElementById('lista').innerHTML=`<div class="loading err">Erro ao carregar: ${_e(e.message)}</div>`;
   }
 }
 
-function aplicarFiltroLocal(){
-  F_SIT=document.getElementById('f-sit').value;
-  F_TIPO=document.getElementById('f-tipo').value;
-  PAGINA=1; render();
+// Conjunto base: TODOS os filtros locais MENOS o status (p/ os KPIs refletirem o escopo).
+function baseSet(){
+  const q=document.getElementById('f-busca').value.trim();
+  const qd=_digs(q);
+  const sit=document.getElementById('f-sit').value;
+  const tipo=document.getElementById('f-tipo').value;
+  const meses=mesesSelecionados();
+  const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
+  return DADOS.filter(d=>{
+    if(sit && d.situacao!==sit) return false;
+    if(tipo && d.tipo_cientificacao!==tipo) return false;
+    const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
+    if(meses.length){ const m=dt?parseInt(dt.slice(5,7),10):0; if(!meses.includes(m)) return false; }
+    if(di && (!dt || dt<di)) return false;
+    if(df && (!dt || dt>df)) return false;
+    if(q){
+      const txt=`${d.numero_auto||''} ${d.numero_reds||''} ${d.numero_ato||''} ${d.comandante||''} ${d.origem_militar||''} ${d.grupamento||''}`.toLowerCase();
+      const dig=_digs(d.numero_auto)+' '+_digs(d.numero_reds)+' '+_digs(d.numero_ato);
+      if(!(txt.includes(q.toLowerCase()) || (qd && dig.includes(qd)))) return false;
+    }
+    return true;
+  });
 }
-function filtrados(){
-  return DADOS.filter(d =>
-    (!F_STATUS || d.status===F_STATUS) &&
-    (!F_SIT || d.situacao===F_SIT) &&
-    (!F_TIPO || d.tipo_cientificacao===F_TIPO)
-  );
+function atualizarKpis(){
+  const base=baseSet();
+  document.getElementById('k-total').textContent=base.length;
+  document.getElementById('k-pend').textContent=base.filter(d=>d.status==='pendente').length;
+  document.getElementById('k-conc').textContent=base.filter(d=>d.status==='concluido').length;
 }
+function aplicarFiltroLocal(){ PAGINA=1; atualizarKpis(); render(); }
+function filtrados(){ return baseSet().filter(d=> !F_STATUS || d.status===F_STATUS); }
 
 function render(){
   const arr=filtrados();
@@ -371,7 +403,7 @@ function render(){
   if(PAGINA>totPg) PAGINA=totPg;
   const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
   let html=`<table><thead><tr>
-    <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
+    <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Comandante</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
     </tr></thead><tbody>`;
   pagina.forEach(d=>{
     const notif = d.notificado_em ? ' notif' : '';
@@ -392,7 +424,8 @@ function render(){
     html+=`<tr style="cursor:pointer" onclick='abrirDrw("${d.id}")'>
       <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div></td>
       <td class="mono" style="white-space:nowrap">${_dBR(d.data_relatorio||d.data_auto)}</td>
-      <td style="font-size:11.5px">${_e(_grpMini(d.grupamento))}</td>
+      <td style="font-size:11.5px">${_e(_grpNome(d.grupamento))}</td>
+      <td style="font-size:11.5px">${_e(_cmt(d))}</td>
       <td style="font-size:11px" title="${_e(d.tipo_cientificacao||'')}">${tipoCell}</td>
       <td style="text-align:center;font-size:11.5px">${penCell}</td>
       <td style="font-size:11.5px">${bensCell}</td>
@@ -433,6 +466,19 @@ function _tipoCurto(t){
 }
 // Grupamento curto p/ a tabela: "5 GP / 1 PEL" (sem o sufixo da Cia)
 function _grpMini(g){ const s=grupLabelCurto(g||''); return s.replace(/\s*\/\s*3\s*Cia.*$/i,'').trim()||'—'; }
+// Nome do grupamento p/ identificar de imediato: "GOVERNADOR VALADARES (1 GP / 1 PEL)".
+function _grpNome(g){
+  const s=String(g||'').trim(); if(!s) return '—';
+  if(s.toUpperCase()==='ADM') return 'ADM';
+  const gp=(s.match(/(\d+)\s*GP/i)||[])[1], pel=(s.match(/(\d+)\s*PEL/i)||[])[1];
+  const segs=s.split('/').map(x=>x.trim()).filter(Boolean);
+  const muni=[...segs].reverse().find(x=> x && !/\b(gp|pel|cia|mamb|pm)\b/i.test(x) && !/^\d/.test(x));
+  const uni=[gp?gp+' GP':'', pel?pel+' PEL':''].filter(Boolean).join(' / ');
+  if(muni) return muni + (uni?` (${uni})`:'');
+  return _grpMini(s);
+}
+// Comandante da equipe (ou o militar da linha importada)
+function _cmt(d){ if(d.comandante) return _soNome(d.comandante); if(d.origem_militar) return _soNome(d.origem_militar); return '—'; }
 // Badge colorido da Situação do Processo
 function _sitBadge(s){
   if(!s) return '<span style="color:var(--text-hint)">—</span>';
