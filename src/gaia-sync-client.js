@@ -94,7 +94,23 @@
       +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._salvar()">Salvar e atualizar</button></div>');
   }
 
-  var _pend=null; // {onOk}
+  var _pend=null; // {onOk, de, ate}
+  function _telaPeriodo(opts){
+    _pend=opts||{};
+    var ano=new Date().getFullYear();
+    var hoje=new Date(Date.now()-3*3600*1000).toISOString().slice(0,10);
+    _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Escolha o período dos atos a importar (pela <b>data de abertura do ato</b>). Reimportar é seguro — atualiza o que já existe e traz os novos.</div>'
+      +'<label>De</label><input id="gsync-de" type="date" value="'+ano+'-01-01">'
+      +'<label>Até</label><input id="gsync-ate" type="date" value="'+hoje+'">'
+      +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._irPeriodo()">Atualizar</button></div>');
+  }
+  function _irPeriodo(){
+    var de=document.getElementById('gsync-de').value, ate=document.getElementById('gsync-ate').value;
+    if(!de||!ate){ _msg('Informe o período.'); return; }
+    if(de>ate){ _msg('A data inicial não pode ser maior que a final.'); return; }
+    _pend.de=de; _pend.ate=ate; _executar(_pend);
+  }
   async function _salvar(){
     const cpf=(document.getElementById('gsync-cpf').value||'').trim();
     const sen=(document.getElementById('gsync-sen').value||'');
@@ -110,7 +126,7 @@
     _pend=opts||{}; _telaProgresso();
     try{
       _msg('Gerando o Relatório Unificado da 3ª Cia no GAIA…');
-      let r=await _post('sincronizar', {});
+      let r=await _post('sincronizar', {de:_pend.de, ate:_pend.ate});
       if(r.http===428 || (r.j&&r.j.precisaCadastrar)){ _busy(false); _telaCadastro('Cadastre seu acesso do GAIA para continuar.'); return; }
       if(r.http!==200 || r.j.ok===false){ _busy(false); _msg('❌ '+(r.j.erro||('Erro '+r.http))); return; }
       // ainda gerando? faz poll chamando 'baixar' com o ticket
@@ -132,8 +148,8 @@
   }
 
   window.GaiaSync = {
-    atualizar: function(opts){ _executar(opts||{}); },
+    atualizar: function(opts){ _telaPeriodo(opts||{}); },
     cadastrar: function(opts){ _pend=opts||{}; _telaCadastro(); },
-    _salvar, _close
+    _salvar, _irPeriodo, _close
   };
 })();
