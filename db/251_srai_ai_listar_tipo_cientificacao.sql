@@ -161,4 +161,19 @@ begin
 end $$;
 grant execute on function public.gaia_fisc_listar(uuid) to anon;
 
+-- ── data/hora da última importação (max updated_at das duas tabelas) ──
+create or replace function public.gaia_ultima_importacao(p_token uuid)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare v_me record; v_atos timestamptz; v_fisc timestamptz;
+begin
+  select * into v_me from public._sessao_militar(p_token);
+  if v_me.id is null then raise exception 'Sessão inválida ou expirada.'; end if;
+  select max(updated_at) into v_atos from public.gaia_atos;
+  select max(updated_at) into v_fisc from public.gaia_fiscalizacoes;
+  return jsonb_build_object(
+    'atos', v_atos, 'fisc', v_fisc,
+    'ultima', nullif(greatest(coalesce(v_atos,'epoch'::timestamptz), coalesce(v_fisc,'epoch'::timestamptz)), 'epoch'::timestamptz));
+end $$;
+grant execute on function public.gaia_ultima_importacao(uuid) to anon;
+
 notify pgrst, 'reload schema';
