@@ -31,26 +31,35 @@
   var GCOL={num_ai:'NUM_AI',af_vinculado:'AF_VINCULADO',num_ato_fisc:'NUM_ATO_FISC',municipio:'LOCAL_FISCALIZACAO_ATO',data_abertura:'DATA_ABERTURA_ATO',fiscalizado:'FISCALIZADO',doc_fiscalizado:'DOC_FISCALIZADO',nome_envolvido:'NOME_ENVOLVIDO',cpf_envolvido:'NUM_CPF_CNPJ_ENVOLVIDO',descricao_infracao:'DESCRICAO_INFRACAO',codigo_ai:'CODIGO',descricao_codigo:'DESCRICAO_CODIGO_AI',valor_multa_simples_ufemg:'VALOR_MULTA_SIMPLES_UFEMG',valor_multa_diaria_ufemg:'VALOR_MULTA_DIARIA_UFEMG',valor_advertencia_ufemg:'VALOR_ADVERTENCIA_UFEMG',agenda:'AGENDA',bioma:'BIOMA',porte:'PORTE',latitude:'LATITUDE',longitude:'LONGITUDE',status_af:'STATUS_AF',status_ai:'STATUS_AI',situacao_fiscalizacao:'SITUACAO_FISCALIZACAO',tipo_demanda:'TIPO_DEMANDA',demandante:'DEMANDANTE',operacao_vinculada:'OPERACAO_VINCULADA',nome_operacao:'NOME_OPERACAO',servidores:'Servidores',bem_apreendido:'BEM_APREENDIDO',valoracao_bem:'VALORACAO_BEM'};
   async function _efetivo(){ if(EF) return EF; try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}); const j=await r.json(); EF=Array.isArray(j)?j:[]; }catch(e){ EF=[]; } return EF; }
   function _casar(nome){ const g=_toks(nome); if(!g.length) return null; const gs=new Set(g); let best=null,bn=0; for(const m of EF){ const mt=_toks(m.nome_completo); if(!mt.length) continue; let sh=0; for(const t of mt) if(gs.has(t)) sh++; const ex=_norm(m.nome_completo)===_norm(nome); if((ex||sh>=2)&&sh>bn){ best={matricula:m.matricula,nome:m.nome_completo,grupamento_id:m.grupamento_id}; bn=sh; } } return best; }
+  // escopo pela UNIDADE do ato (referência à 3ª Cia) e nome do grupamento pelo Pel/Gp
+  function _is3Cia(uni){ const n=String(uni||'').toUpperCase().replace(/[^0-9A-Z]/g,' ').replace(/\s+/g,' '); return /\b3 CIA PM MAMB\b/.test(n) || /\b3 CIA\b/.test(n); }
+  var _GPMAP=null;
+  function _montarGpMap(){ _GPMAP=new Map(); (EF||[]).forEach(m=>{ const id=m.grupamento_id||''; const gp=(id.match(/(\d+)\s*GP/i)||[])[1], pel=(id.match(/(\d+)\s*PEL/i)||[])[1]; if(gp&&pel&&!_GPMAP.has(gp+'|'+pel)) _GPMAP.set(gp+'|'+pel,id); }); }
+  function _grupDaUnidade(uni){ if(!uni) return null; const pel=(uni.match(/(\d+)\s*º?\s*Pel/i)||[])[1], gp=(uni.match(/(\d+)\s*º?\s*Gp/i)||[])[1]; if(!gp||!pel) return null; if(_GPMAP&&_GPMAP.has(gp+'|'+pel)) return _GPMAP.get(gp+'|'+pel); return gp+' GP / '+pel+' PEL / 3 Cia PM MAmb'; }
 
   async function _importarXlsx(buf, setSt){
-    await _efetivo();
+    await _efetivo(); _montarGpMap();
     const wb=XLSX.read(buf,{type:'array',cellDates:true});
     const ws=wb.Sheets[wb.SheetNames.find(n=>/ato/i.test(n))||wb.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
-    setSt(`Lidas ${rows.length} linhas do GAIA. Casando militares da 3ª Cia…`);
-    const payload=[]; const fisc=[]; let semMil=0;
+    // detecta a coluna de UNIDADE do responsável pelo ato (escopo 3ª Cia)
+    const UNICOL = rows.length ? (Object.keys(rows[0]).find(k=>/unidade/i.test(k)&&/respons/i.test(k)) || Object.keys(rows[0]).find(k=>/unidade/i.test(k))) : null;
+    setSt(`Lidas ${rows.length} linhas do GAIA…`);
+    const payload=[]; const fisc=[]; let fora=0;
     for(const row of rows){
-      const serv=String(row[GCOL.servidores]||'').trim(); if(!serv){ semMil++; continue; }
+      const uni = UNICOL ? String(row[UNICOL]||'').trim() : '';
+      if(uni && !_is3Cia(uni)){ fora++; continue; }   // descarta só o que a unidade diz NÃO ser 3ª Cia
+      const serv=String(row[GCOL.servidores]||'').trim();
       const mil=[]; const seen=new Set();
       serv.split('|').map(s=>s.trim()).filter(Boolean).forEach(n=>{ const m=_casar(n); if(m&&!seen.has(m.matricula)){ seen.add(m.matricula); mil.push(m); } });
-      if(!mil.length){ semMil++; continue; }
-      const grps=[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
+      const gu=_grupDaUnidade(uni);
+      const grps = gu ? [gu] : [...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
       const o={militares:mil,grupamentos:grps,raw:{}};
       for(const k in GCOL){ let v=row[GCOL[k]]; if(k==='data_abertura') v=_dataISO(v); else if(/ufemg|latitude|longitude/.test(k)) v=(v===''?'':String(_numBR(v))); else v=(v==null?'':String(v).trim()); o[k]=v; }
-      if(o.num_ato_fisc) fisc.push(o);   // TODOS os atos de fiscalização
+      if(o.num_ato_fisc) fisc.push(o);   // TODOS os atos de fiscalização da 3ª Cia
       if(o.num_ai) payload.push(o);      // só os que viraram auto de infração
     }
-    if(!payload.length && !fisc.length){ setSt(`Nenhum ato com militar da 3ª Cia (${rows.length} lidas). Confira o efetivo.`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil,lidas:rows.length}; }
+    if(!payload.length && !fisc.length){ setSt(`Nenhum ato da 3ª Cia (${rows.length} lidas).`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:rows.length}; }
     // 1) atos de fiscalização (todos) → gaia_fisc_importar
     for(let i=0;i<fisc.length;i+=200){
       const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:fisc.slice(i,i+200)})});
@@ -64,7 +73,7 @@
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
       ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando autos… ${Math.min(i+200,payload.length)}/${payload.length}`);
     }
-    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil,lidas:rows.length};
+    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil:fora,lidas:rows.length};
   }
 
   // ── UI (modal próprio, injetado) ──
