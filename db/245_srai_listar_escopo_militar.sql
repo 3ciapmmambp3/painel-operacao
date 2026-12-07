@@ -12,6 +12,7 @@
 -- Cada linha vem com eh_minha / eh_equipe (p/ os chips no cliente); o retorno traz
 -- gestor=true/false. Edição continua travada no banco (srai_salvar exige _srai_pode).
 --
+-- CORREÇÃO: tudo num único SELECT (a CTE não é visível entre comandos separados).
 -- Depende de: 232/234/235 (srai_autos/srai_listar), 242 (gaia_atos). Idempotente.
 -- ════════════════════════════════════════════════════════════════════════
 
@@ -19,13 +20,12 @@ create or replace function public.srai_listar(p_token uuid, p_filtros jsonb defa
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_me     record;
-  v_rows   jsonb;
+  v_out    jsonb;
   v_status text := nullif(p_filtros->>'status','');
   v_grup   text := nullif(p_filtros->>'grupamento','');
   v_ano    int  := nullif(p_filtros->>'ano','')::int;
   v_mes    int  := nullif(p_filtros->>'mes','')::int;
   v_busca  text := nullif(btrim(p_filtros->>'busca'),'');
-  v_tot    int; v_pend int; v_conc int;
   v_gestor boolean;
   v_mat    text;
   v_meu_gp int;
@@ -48,13 +48,11 @@ begin
            s.preenchido_por_nome, s.preenchido_em, s.notificado_em,
            case when s.data_postagem is not null and s.data_cientificacao is not null
                 then 'concluido' else 'pendente' end as status,
-           -- eh_minha: minha matrícula entre os Servidores (militares) do auto no GAIA
            ( v_mat is not null and exists (
                select 1 from public.gaia_atos g
                 where nullif(regexp_replace(coalesce(s.numero_auto,''), '\D', '', 'g'),'')
                     = nullif(regexp_replace(coalesce(g.num_ai,''),     '\D', '', 'g'),'')
                   and g.militares @> jsonb_build_array(jsonb_build_object('matricula', v_mat)) ) ) as eh_minha,
-           -- eh_equipe: meu GP aparece nos grupamentos do auto no GAIA
            ( v_meu_gp is not null and exists (
                select 1 from public.gaia_atos g
                cross join lateral unnest(g.grupamentos) gg
@@ -69,24 +67,21 @@ begin
             or coalesce(s.numero_reds,'') ilike '%'||v_busca||'%'
             or coalesce(s.numero_ato,'')  ilike '%'||v_busca||'%')
   ),
-  visiveis as (
-    select * from base where v_gestor or eh_minha or eh_equipe
-  )
-  select count(*),
-         count(*) filter (where status = 'concluido'),
-         count(*) filter (where status <> 'concluido')
-    into v_tot, v_conc, v_pend
-    from visiveis;
-
-  select coalesce(jsonb_agg(to_jsonb(t) order by t.data_relatorio desc nulls last, t.numero_auto), '[]'::jsonb)
-    into v_rows
-  from ( select * from base where v_gestor or eh_minha or eh_equipe ) t
-  where (v_status is null or t.status = v_status);
-
-  return jsonb_build_object('ok', true,
+  vis as ( select * from base where v_gestor or eh_minha or eh_equipe )
+  select jsonb_build_object(
+    'ok', true,
     'gestor', v_gestor,
-    'rows', v_rows,
-    'kpis', jsonb_build_object('total', v_tot, 'pendentes', v_pend, 'concluidos', v_conc));
+    'rows', coalesce(
+      (select jsonb_agg(to_jsonb(t) order by t.data_relatorio desc nulls last, t.numero_auto)
+         from (select * from vis where (v_status is null or status = v_status)) t),
+      '[]'::jsonb),
+    'kpis', jsonb_build_object(
+      'total',      (select count(*) from vis),
+      'concluidos', (select count(*) from vis where status =  'concluido'),
+      'pendentes',  (select count(*) from vis where status <> 'concluido'))
+  ) into v_out;
+
+  return v_out;
 end $$;
 
 grant execute on function public.srai_listar(uuid, jsonb) to anon;
