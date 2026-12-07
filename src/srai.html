@@ -77,6 +77,11 @@
   @media(max-width:480px){.frow{grid-template-columns:1fr}}
   .hint{font-size:11px;color:var(--text-hint);margin-top:5px;line-height:1.4}
   .drw-ft{padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end;background:var(--bg-card)}
+  .escopo-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .chipsc{background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-muted);padding:6px 12px;border-radius:20px;cursor:pointer;font-size:12px}
+  .chipsc:hover{border-color:var(--gold)}
+  .chipsc.on{background:var(--gold);color:#1a1a1a;border-color:var(--gold);font-weight:700}
+  .chipsc b{font-weight:800}
   .notice{font-size:11.5px;color:var(--text-muted);background:var(--gold-bg);border:1px solid var(--gold-border);border-radius:8px;padding:9px 12px;margin-bottom:14px;line-height:1.5}
   .noperm{max-width:520px;margin:60px auto;text-align:center;color:var(--text-muted);font-size:14px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:40px 28px}
 
@@ -111,11 +116,11 @@
       <div class="scope"><span id="scope-txt">Carregando…</span></div>
     </div>
     <div class="ph-actions">
-      <button class="btn-outline btn-sm" onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
+      <button class="btn-outline btn-sm" data-gest onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
       <button class="btn-outline btn-sm" onclick="exportarExcel()" title="Baixar a lista em Excel">⬇️ Excel</button>
-      <button class="btn-outline btn-sm" onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
-      <button class="btn-gold btn-sm" onclick="GaiaSync.atualizar({onOk:()=>recarregarGaia()})" title="1 clique: o robô loga no GAIA por você e atualiza (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
-      <button class="btn-outline btn-sm" onclick="abrirGaiaUpd()" title="Alternativas: atalho do navegador ou planilha" style="font-size:11px">🔖 Alternativas</button>
+      <button class="btn-outline btn-sm" data-gest onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
+      <button class="btn-gold btn-sm" data-gaia onclick="GaiaSync.atualizar({onOk:()=>recarregarGaia()})" title="1 clique: atualiza do GAIA por você (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
+      <button class="btn-outline btn-sm" data-gaia onclick="abrirGaiaUpd()" title="Alternativas: atalho do navegador ou planilha" style="font-size:11px">🔖 Alternativas</button>
       <button class="btn-outline btn-sm" onclick="carregar()">↻ Atualizar</button>
     </div>
   </div>
@@ -125,6 +130,8 @@
     <div class="kpi warn" id="kpi-pend" onclick="setStatus('pendente')"><div class="lbl">⏳ Pendentes (SRAI)</div><div class="val" id="k-pend">—</div></div>
     <div class="kpi ok" id="kpi-conc" onclick="setStatus('concluido')"><div class="lbl">✅ Concluídos</div><div class="val" id="k-conc">—</div></div>
   </div>
+
+  <div class="escopo-chips" id="escopo-chips"></div>
 
   <div class="controls">
     <span class="lbl">Buscar</span>
@@ -334,7 +341,25 @@ function podeSrai(s){
 }
 
 let DADOS=[], PAGINA=1, F_STATUS='', F_SIT='', F_TIPO='', _debT=null;
+let IS_GESTOR=false, F_ESCOPO='', _escopoInit=false;
 const POR_PAG=15;
+// quem pode ATUALIZAR do GAIA (SRAI / Cmt Cia / Admin / Aux P3). Ver = todos.
+function podeAtualizarGaia(s){ if(!s) return false; const f=(s.funcao||'').toLowerCase(); return s.nivel_acesso==='admin_geral' || /srai/.test(f) || (/(cmt|comandante)/.test(f) && /\bcia\b/.test(f)) || /\bp3\b/.test(f); }
+function aplicarPermissoes(){
+  document.querySelectorAll('[data-gest]').forEach(el=>{ el.style.display = IS_GESTOR?'':'none'; });
+  document.querySelectorAll('[data-gaia]').forEach(el=>{ el.style.display = podeAtualizarGaia(sessao)?'':'none'; });
+  const sc=document.getElementById('scope-txt'); if(sc) sc.innerHTML = IS_GESTOR ? 'Visão da Companhia — <b>todos os grupamentos</b>' : 'Você vê <b>os seus autos e os da sua equipe</b> (somente leitura).';
+}
+function setEscopo(e){ F_ESCOPO=e; PAGINA=1; montarChips(); atualizarKpis(); render(); }
+function montarChips(){
+  const el=document.getElementById('escopo-chips'); if(!el) return;
+  const nMin=DADOS.filter(d=>d.eh_minha).length, nEq=DADOS.filter(d=>d.eh_equipe).length;
+  const nME=DADOS.filter(d=>d.eh_minha||d.eh_equipe).length, nTot=DADOS.length;
+  const chip=(e,lab,n)=>`<button class="chipsc${F_ESCOPO===e?' on':''}" onclick="setEscopo('${e}')">${lab} <b>${n}</b></button>`;
+  let html=chip('minhas_equipe','Minhas + equipe',nME)+chip('minhas','Só as minhas',nMin)+chip('equipe','Da equipe',nEq);
+  if(IS_GESTOR) html+=chip('todas','Todas (gestão)',nTot);
+  el.innerHTML=html;
+}
 
 // ── Referências do GAIA/efetivo (p/ autuado, CPF, bens e situação oficiais + posto) ──
 let EFETIVO=[], GAIA_ATOS=[], GAIA_BY_AI=new Map(), RATES={}, _refsFeito=false;
@@ -373,8 +398,7 @@ function _gaiaTemBem(g){ const v=g?String(g.bem_apreendido||'').trim():''; retur
 function toast(msg,err){ const t=document.getElementById('toast'); t.textContent=msg; t.className=err?'err show':'show'; setTimeout(()=>t.className=err?'err':'',3200); }
 
 function boot(){
-  if(!podeSrai(sessao)){ document.getElementById('noperm').style.display='block'; return; }
-  document.getElementById('app').style.display='';
+  document.getElementById('app').style.display='';  // todos os militares veem (leitura); gestor edita
   // Sincronizar só p/ admin_geral ou SRAI com nível admin; demais SRAI também podem (RPC valida)
   // Ano / grupamento
   const selAno=document.getElementById('f-ano'); const ehAgora=new Date().getFullYear();
@@ -420,6 +444,9 @@ async function carregar(){
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
+    IS_GESTOR = (j.gestor!==false);
+    if(!_escopoInit){ F_ESCOPO = IS_GESTOR?'todas':'minhas_equipe'; _escopoInit=true; aplicarPermissoes(); }
+    montarChips();
     await carregarRefs();
     PAGINA=1; atualizarKpis(); render();
   }catch(e){
@@ -436,6 +463,9 @@ function baseSet(){
   const meses=mesesSelecionados();
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
   return DADOS.filter(d=>{
+    if(F_ESCOPO==='minhas' && !d.eh_minha) return false;
+    if(F_ESCOPO==='equipe' && !d.eh_equipe) return false;
+    if(F_ESCOPO==='minhas_equipe' && !(d.eh_minha||d.eh_equipe)) return false;
     if(sit && d.situacao!==sit) return false;
     if(tipo && d.tipo_cientificacao!==tipo) return false;
     const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
@@ -507,7 +537,7 @@ function render(){
       <td style="font-size:11.5px">${bensCell}${bensG}${bensWarn}</td>
       <td>${_sitBadge(d.situacao)}</td>
       <td title="${_e(postTip)}">${stHtml}</td>
-      <td style="text-align:center;width:40px"><button class="btn-gold btn-sm" title="${d.status==='concluido'?'Editar':'Preencher'}" onclick='event.stopPropagation();abrirDrw("${d.id}")' style="padding:6px 9px;line-height:1">✏️</button></td>
+      <td style="text-align:center;width:40px"><button class="btn-gold btn-sm" title="${IS_GESTOR?(d.status==='concluido'?'Editar':'Preencher'):'Ver'}" onclick='event.stopPropagation();abrirDrw("${d.id}")' style="padding:6px 9px;line-height:1">${IS_GESTOR?'✏️':'👁'}</button></td>
     </tr>`;
   });
   html+='</tbody></table>';
@@ -620,6 +650,11 @@ function abrirDrw(id){
   renderAnexoAtual(d);
   const hist = d.preenchido_por_nome ? `Último preenchimento por ${_e(d.preenchido_por_nome)} em ${_dBR(d.preenchido_em)}.`+(d.notificado_em?` Militares já avisados em ${_dBR(d.notificado_em)}.`:'') : '';
   document.getElementById('drw-hist').textContent = hist;
+  // leitura para não-gestor: desabilita campos e esconde o Salvar
+  const ro=!IS_GESTOR;
+  document.querySelectorAll('#drw input, #drw select, #drw textarea').forEach(x=>{ x.disabled=ro; });
+  document.getElementById('btn-salvar').style.display = ro?'none':'';
+  if(ro) document.getElementById('drw-tit').textContent='Auto de infração (leitura)';
   document.getElementById('ov').classList.add('open');
   document.getElementById('drw').classList.add('open');
 }
