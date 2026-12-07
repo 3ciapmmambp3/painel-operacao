@@ -56,7 +56,7 @@
   #c-grup .rowb{align-items:flex-start}
   #c-grup .nm{white-space:normal;overflow:visible;text-overflow:clip;width:210px;min-width:210px;line-height:1.25;font-size:11px}
   /* todos os gráficos de barras: barra de rolagem quando passar da altura */
-  #c-sit,#c-tipo,#c-mil,#c-grup,#c-mes,#c-agenda,#c-op,#c-pen,#c-autuado{max-height:340px;overflow-y:auto;overflow-x:hidden;padding-right:6px}
+  #c-sit,#c-tipo,#c-mil,#c-grup,#c-mes,#c-agenda,#c-op,#c-pen,#c-autuado,#c-srai,#c-cien{max-height:340px;overflow-y:auto;overflow-x:hidden;padding-right:6px}
   .leg b.c{color:var(--success)} .leg b.a{color:var(--warn)}
   table{width:100%;border-collapse:collapse;font-size:12px}
   thead th{background:var(--bg-input);color:var(--gold);font-size:10px;text-transform:uppercase;letter-spacing:.3px;font-weight:700;text-align:left;padding:8px 9px;white-space:nowrap}
@@ -111,7 +111,7 @@
 
   <div class="controls">
     <span class="lbl">Buscar</span>
-    <input id="f-busca" placeholder="Auto, ato, autuado, operação, militar ou nº PM…" oninput="debFiltro()" style="min-width:200px">
+    <input id="f-busca" placeholder="Auto, ato, autuado, CPF/CNPJ, operação, militar ou nº PM…" oninput="debFiltro()" style="min-width:200px">
     <span class="lbl">Grupamento</span>
     <select id="f-grup" onchange="calcular()"><option value="">Todos</option></select>
     <span class="lbl">Militar</span>
@@ -131,6 +131,8 @@
   <div class="kpis" id="kpis"></div>
 
   <div class="grid">
+    <div class="card"><h3>Por SRAI</h3><div id="c-srai"></div><div class="leg">15ª RPM = 4º/5º Pel · 8ª RPM = 1º Pel · 12ª RPM = 2º/3º Pel.</div></div>
+    <div class="card"><h3>Por Tipo de Cientificação</h3><div id="c-cien"></div></div>
     <div class="card"><h3>Situação da Fiscalização</h3><div id="c-sit"></div></div>
     <div class="card"><h3>Por Tipo de Demanda</h3><div id="c-tipo"></div></div>
     <div class="card"><h3>Por Militar — concluído × em andamento</h3><div id="c-mil"></div><div class="leg">Barra: <b class="c">concluído</b> + <b class="a">em andamento</b>. Um ato com vários militares conta para cada um.</div></div>
@@ -291,8 +293,8 @@ function filtrados(){
     if(df && (!dt||dt>df)) return false;
     if(q){
       const _mils=(d.militares||[]).map(m=>`${m.nome||''} ${m.matricula||''}`).join(' ');
-      const txt=`${d.num_ai||''} ${d.num_ato_fisc||''} ${d.fiscalizado||''} ${d.nome_operacao||''} ${d.municipio||''} ${d.servidores||''} ${_mils}`.toLowerCase();
-      const dig=(d.num_ai||'').replace(/\D/g,'')+' '+(d.num_ato_fisc||'').replace(/\D/g,'')+' '+(d.militares||[]).map(m=>String(m.matricula||'').replace(/\D/g,'')).join(' ');
+      const txt=`${d.num_ai||''} ${d.num_ato_fisc||''} ${d.fiscalizado||''} ${d.doc_fiscalizado||''} ${d.nome_operacao||''} ${d.municipio||''} ${d.servidores||''} ${_mils}`.toLowerCase();
+      const dig=(d.num_ai||'').replace(/\D/g,'')+' '+(d.num_ato_fisc||'').replace(/\D/g,'')+' '+(d.doc_fiscalizado||'').replace(/\D/g,'')+' '+(d.militares||[]).map(m=>String(m.matricula||'').replace(/\D/g,'')).join(' ');
       if(!(txt.includes(q)||(qd&&dig.includes(qd)))) return false;
     }
     return true;
@@ -300,6 +302,8 @@ function filtrados(){
 }
 
 const _conc=d=>/conclu/i.test(d.situacao_fiscalizacao||'');
+function _srai(d){ const g=(d.grupamentos&&d.grupamentos[0])||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
+function _tipoCien(d){ return (d.raw&&d.raw.tipo_cientificacao)||'—'; }
 function _penalidade(d){
   if((+d.valor_multa_simples_ufemg||0)>0) return 'Multa Simples';
   if((+d.valor_multa_diaria_ufemg||0)>0) return 'Multa Diária';
@@ -321,6 +325,9 @@ function calcular(){
     kpi('Valor (Multa Simples)', fmtN(Math.round(vU))+' UFEMG', subRS),
     kpi('Autuados distintos', fmtN(autuados.size))
   ].join('');
+  // por SRAI (pela RPM do Pelotão) e por tipo de cientificação
+  barras('c-srai', agrupar(arr,d=>_srai(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]),{simple:true});
+  barras('c-cien', agrupar(arr,d=>_tipoCien(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,12),{simple:true});
   // situação
   barras('c-sit',[['Concluído',conc,'c'],['Em Andamento',and,'a']],{simple:true});
   // tipo de demanda
