@@ -86,8 +86,26 @@
       const reds=(anxRows.map(x=>String(_g(x,'numeracao_documento')||'').trim()).find(v=>/^\d{4}-\d{9}-\d{3}$/.test(v)))||'';
       const bioma=(anxRows.map(x=>String(_g(x,'bioma')||'').trim()).find(Boolean))||String(_g(atvR,'bioma')||'').trim();
       const cienRows=cien.get(num)||[];
-      const tipoCien=(cienRows.map(x=>String(_g(x,'tipo_cientificacao')||'').trim()).find(Boolean))||'';
-      const statCien=(cienRows.map(x=>String(_g(x,'status_cientificacao')||'').trim()).find(Boolean))||'';
+      // aba Cientificação inteira (todas as linhas do ato)
+      const _dc=r=>({
+        id:String(_g(r,'id_cientificacao')||'').trim(), num_doc:String(_g(r,'num_doc_cientificado')||'').trim(),
+        tipo_doc:String(_g(r,'tipo_doc_cientificado')||'').trim(), nome:String(_g(r,'nome_cientificado')||'').trim(),
+        cpf_cnpj:String(_g(r,'cpf_cnpj_cientificado')||'').trim(), adesao_previa:String(_g(r,'adesao_previa')||'').trim(),
+        envolvimento:String(_g(r,'tipo_envolvimento')||'').trim(), tipo:String(_g(r,'tipo_cientificacao')||'').trim(),
+        abertura:_dataISO(_g(r,'data_abertura_cientificacao')), conclusao:_dataISO(_g(r,'data_conclusao_cientificacao')),
+        envio_termo:_dataISO(_g(r,'data_envio_termo')), rastreamento:String(_g(r,'codigo_rastreamento')||'').trim(),
+        recebimento_termo:_dataISO(_g(r,'data_recebimento_termo')), comprovante:String(_g(r,'comprovante_anexado')||'').trim(),
+        acesso_previo:_dataISO(_g(r,'acesso'))||String(_g(r,'acesso')||'').trim(), correspondencia_entregue:String(_g(r,'correspondencia_entregue')||'').trim(),
+        publicacao_diario:_dataISO(_g(r,'data_publicacao_diario')), status:String(_g(r,'status_cientificacao')||'').trim()
+      });
+      const cientificacoes=cienRows.map(_dc);
+      // cientificação "principal": a concluída, senão a primeira — para auto-preencher a postagem/cientificação no SRAI
+      const cienR=cientificacoes.find(c=>c.conclusao)||cientificacoes[0]||{};
+      const tipoCien=cienR.tipo||(cientificacoes.map(c=>c.tipo).find(Boolean))||'';
+      const statCien=cienR.status||'';
+      const cpGaia=cienR.rastreamento||'';
+      const dpGaia=cienR.envio_termo||'';
+      const dcGaia=cienR.conclusao||cienR.recebimento_termo||'';
       const base={
         num_ato_fisc:num, numero_reds:reds, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
         data_abertura:_dataISO(_g(a,'data_abertura')), situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
@@ -96,7 +114,7 @@
         agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
         latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
         bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps,
-        raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien}
+        raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien, codigo_postagem:cpGaia, data_postagem:dpGaia, data_cientificacao:dcGaia, cientificacoes:cientificacoes}
       };
       fisc.push(Object.assign({}, base, {
         num_ai:String(_g(ai0,'num_ai')||'').trim(),
