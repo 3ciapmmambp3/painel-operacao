@@ -115,7 +115,7 @@
   <div class="pagehead">
     <div>
       <h2>🧾 Autos de Infração</h2>
-      <div class="scope"><span id="scope-txt">Carregando…</span></div>
+      <div class="scope"><span id="scope-txt">Carregando…</span> <span id="ultima-imp" style="color:var(--gold-light)"></span></div>
     </div>
     <div class="ph-actions">
       <button class="btn-outline btn-sm" data-gest onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
@@ -452,9 +452,13 @@ async function carregar(){
     montarChips();
     await carregarRefs();
     PAGINA=1; atualizarKpis(); render();
+    _ultimaImp();
   }catch(e){
     document.getElementById('lista').innerHTML=`<div class="loading err">Erro ao carregar: ${_e(e.message)}</div>`;
   }
+}
+async function _ultimaImp(){
+  try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_ultima_importacao`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}); const j=await r.json(); const t=j&&j.ultima; const el=document.getElementById('ultima-imp'); if(el) el.textContent = t?('· Última importação do GAIA: '+new Date(t).toLocaleString('pt-BR')):''; }catch(e){}
 }
 
 // Conjunto base: TODOS os filtros locais MENOS o status (p/ os KPIs refletirem o escopo).
@@ -522,23 +526,21 @@ function render(){
     let bensWarn='';
     if(g){ if(d.bens_apreendidos==='Sim' && !_temG) bensWarn=' <span title="O relatório indica bens, mas o auto no GAIA não tem bem apreendido" style="color:var(--danger);cursor:help">⚠️</span>';
       else if(d.bens_apreendidos==='Não' && _temG) bensWarn=' <span title="O GAIA tem bem apreendido, mas o relatório diz Não" style="color:var(--danger);cursor:help">⚠️</span>'; }
-    const autuadoSub = g && (g.fiscalizado||g.doc_fiscalizado)
-      ? `<div style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px" title="Autuado (GAIA): ${_e((g.fiscalizado||'')+(g.doc_fiscalizado?(' · '+g.doc_fiscalizado):''))}">👤 ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` · ${_e(g.doc_fiscalizado)}`:''}</div>`
-      : '';
-    const penCell = d.penalidade_advertencia==='Sim'
+    const penVal = d.penalidade_advertencia || (g ? ((+g.valor_advertencia_ufemg>0)?'Sim':(g.valor_multa_simples_ufemg?'Não':'')) : '');
+    const penCell = penVal==='Sim'
       ? '<span style="color:#ffb74d;font-weight:700">Sim</span>'
-      : (d.penalidade_advertencia==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
+      : (penVal==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
     const anexoLink = d.anexo_link ? ` <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Baixar arquivo de postagem">📎</a>` : '';
     const postTip = (d.data_postagem||d.data_cientificacao) ? `Postagem: ${_dBR(d.data_postagem)} · Cientificação: ${_dBR(d.data_cientificacao)}` : '';
     html+=`<tr style="cursor:pointer" onclick='abrirDrw("${d.id}")'>
-      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div>${autuadoSub}</td>
+      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div></td>
       <td class="mono" style="white-space:nowrap">${_dBR(d.data_relatorio||d.data_auto)}</td>
       <td style="font-size:11.5px">${_e(_grpNome(d.grupamento))}</td>
       <td style="font-size:11.5px">${_e(_cmt(d))}</td>
       <td style="font-size:11px" title="${_e(d.tipo_cientificacao||'')}">${tipoCell}</td>
       <td style="text-align:center;font-size:11.5px">${penCell}</td>
       <td style="font-size:11.5px">${bensCell}${bensG}${bensWarn}</td>
-      <td>${_sitBadge(d.situacao)}</td>
+      <td>${d.situacao ? _sitBadge(d.situacao) : (g&&g.situacao_fiscalizacao ? `<span style="color:var(--text-muted);font-size:11px">${_e(g.situacao_fiscalizacao)}</span>` : _sitBadge(''))}</td>
       <td title="${_e(postTip)}">${stHtml}</td>
       <td style="text-align:center;width:40px"><button class="btn-gold btn-sm" title="${IS_GESTOR?(d.status==='concluido'?'Editar':'Preencher'):'Ver'}" onclick='event.stopPropagation();abrirDrw("${d.id}")' style="padding:6px 9px;line-height:1">${IS_GESTOR?'✏️':'👁'}</button></td>
     </tr>`;
@@ -570,8 +572,22 @@ function _tipoCurto(t){
   if(/imediata/i.test(t)) return 'Imediata';
   if(/eletr.*com\s*ades/i.test(t)) return 'Eletrôn. c/ adesão';
   if(/eletr.*sem\s*ades/i.test(t)) return 'Eletrôn. s/ adesão';
-  if(/termo\s*de\s*of/i.test(t)) return 'Termo de ofício';
+  if(/eletr/i.test(t)) return 'Eletrônica';
+  if(/termo/i.test(t)) return 'Termo de ofício';
+  if(/edital|publica/i.test(t)) return 'Edital';
   return t;
+}
+// Converte o código do GAIA (ELETRONICA/IMEDIATA/TERMO_OFICIO) no rótulo do SRAI (usa adesão prévia).
+// Se já for um rótulo do SRAI, mantém.
+function _tipoLabel(d){
+  const t=String(d.tipo_cientificacao||'').trim();
+  if(!/^(ELETRONICA|IMEDIATA|TERMO_OFICIO)$/i.test(t)) return t;
+  if(/IMEDIATA/i.test(t)) return 'Cientificação imediata';
+  if(/TERMO/i.test(t)) return 'Cientificação por termo de ofício';
+  const c=(Array.isArray(d.cientificacoes)&&d.cientificacoes.find(x=>x.tipo))||{};
+  return String(c.adesao_previa||'').toUpperCase().startsWith('S')
+    ? 'Cientificação eletrônica com adesão prévia'
+    : 'Cientificação eletrônica sem adesão prévia';
 }
 // Grupamento curto p/ a tabela: "5 GP / 1 PEL" (sem o sufixo da Cia)
 function _grpMini(g){ const s=grupLabelCurto(g||''); return s.replace(/\s*\/\s*3\s*Cia.*$/i,'').trim()||'—'; }
@@ -655,17 +671,18 @@ function abrirDrw(id){
   // Tipo de Cientificação — preserva valor fora da lista (ex.: importado "Imediata"/"Posterior")
   const selTipo=document.getElementById('e-tipo');
   Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
-  if(d.tipo_cientificacao && !Array.from(selTipo.options).some(o=>o.value===d.tipo_cientificacao)){
-    const op=document.createElement('option'); op.value=d.tipo_cientificacao; op.textContent=d.tipo_cientificacao+' (importado)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);
+  const tipoLbl=_tipoLabel(d);   // mapeia o código do GAIA (ELETRONICA/IMEDIATA/TERMO_OFICIO) p/ o rótulo do SRAI
+  if(tipoLbl && !Array.from(selTipo.options).some(o=>o.value===tipoLbl)){
+    const op=document.createElement('option'); op.value=tipoLbl; op.textContent=tipoLbl+' (GAIA)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);
   }
-  selTipo.value=d.tipo_cientificacao||'';
+  selTipo.value=tipoLbl||'';
   const selSit=document.getElementById('e-situacao');
   Array.from(selSit.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
   if(d.situacao && !Array.from(selSit.options).some(o=>o.value===d.situacao)){
     const op=document.createElement('option'); op.value=d.situacao; op.textContent=d.situacao; op.setAttribute('data-extra','1'); selSit.appendChild(op);
   }
   selSit.value=d.situacao||'';
-  document.getElementById('e-pen').value=d.penalidade_advertencia||'';
+  document.getElementById('e-pen').value = d.penalidade_advertencia || ((+d.valor_advertencia_ufemg>0)?'Sim':(d.valor_multa_simples_ufemg?'Não':'')) || '';
   document.getElementById('e-bens').value=d.bens_apreendidos||'';
   document.getElementById('e-bensdesc').value=d.bens_descricao||'';
   onBens();
@@ -694,6 +711,9 @@ function renderAnexoAtual(d){
   } else { box.innerHTML = '<span style="color:var(--text-hint);font-size:12px">Nenhum arquivo anexado ainda.</span>'; }
 }
 function _militaresLongo(d){
+  // equipe do GAIA (autoritativa) — mostra todos
+  const nomes=(d.militares||[]).map(m=>_soNome(m.nome||m.matricula||'')).filter(Boolean);
+  if(nomes.length) return nomes.join(', ');
   if(d.origem_militar) return (d.nr_pm?d.nr_pm+' - ':'')+d.origem_militar;   // linha importada (planilha)
   const parts=[];
   if(d.comandante) parts.push('Cmt '+_soNome(d.comandante));
