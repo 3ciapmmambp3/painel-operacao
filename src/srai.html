@@ -370,13 +370,11 @@ function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
 async function carregarRefs(force){
   if(_refsFeito && !force) return;
   try{
-    const [re,rg,ru]=await Promise.all([
+    const [re,ru]=await Promise.all([
       fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}),
-      fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}),
       fetch(`${SB_AUTH_URL}/rest/v1/rpc/ufemg_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})})
     ]);
     const je=await re.json(); EFETIVO=Array.isArray(je)?je:[];
-    const jg=await rg.json(); GAIA_ATOS=Array.isArray(jg)?jg:[];
     const ju=await ru.json(); RATES={}; (Array.isArray(ju)?ju:[]).forEach(x=>{ RATES[x.ano]=+x.valor_rs||0; });
   }catch(e){ /* mantém o que tiver; a tela funciona sem as referências */ }
   GAIA_BY_AI=new Map();
@@ -384,7 +382,7 @@ async function carregarRefs(force){
   _refsFeito=true;
 }
 // ato oficial do GAIA correspondente ao registro da SRAI (cruza pelo nº do auto)
-function _gaia(d){ const k=_digs(d&&d.numero_auto); return k?(GAIA_BY_AI.get(k)||null):null; }
+function _gaia(d){ return d||null; }   // o registro JÁ é o ato do GAIA (fonte principal)
 // posto/graduação do militar, casando o nome com o efetivo
 function _postoDe(nome){
   if(!nome) return ''; const alvo=_norm(nome); const gt=new Set(_toks(nome)); if(!gt.size) return '';
@@ -440,7 +438,7 @@ async function carregar(){
     mes:'', busca:''
   };
   try{
-    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_filtros:filtros})});
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_ai_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_filtros:filtros})});
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
@@ -492,7 +490,7 @@ function filtrados(){ return baseSet().filter(d=> !F_STATUS || d.status===F_STAT
 function render(){
   const arr=filtrados();
   if(!arr.length){
-    document.getElementById('lista').innerHTML='<div class="empty">Nenhum auto de infração encontrado com os filtros atuais.<br><span style="font-size:12px">Se os relatórios já existem, clique em <b>Sincronizar</b>.</span></div>';
+    document.getElementById('lista').innerHTML='<div class="empty">Nenhum auto de infração encontrado com os filtros atuais.<br><span style="font-size:12px">Os autos vêm do GAIA — se faltar, um gestor clica em <b>🔄 Atualizar do GAIA</b>.</span></div>';
     document.getElementById('pager').style.display='none';
     return;
   }
@@ -584,7 +582,7 @@ function _grpNome(g){
   return _grpMini(s);
 }
 // Comandante da equipe (ou o militar da linha importada)
-function _cmt(d){ const raw=d.comandante||d.origem_militar||''; const n=raw?_soNome(raw):''; if(!n) return '—'; const p=_postoDe(raw); return p?`${p} ${n}`:n; }
+function _cmt(d){ const raw=d.comandante||d.origem_militar||''; if(!raw){ const ms=(d.militares||[]).map(m=>m.nome).filter(Boolean); return ms.length?ms.slice(0,2).join(', ')+(ms.length>2?` +${ms.length-2}`:''):'—'; } const n=_soNome(raw); const p=_postoDe(raw); return p?`${p} ${n}`:n; }
 // Badge colorido da Situação do Processo
 function _sitBadge(s){
   if(!s) return '<span style="color:var(--text-hint)">—</span>';
@@ -717,7 +715,7 @@ async function salvar(){
   };
   if(ANEXO_NOVO){ dados.anexo_link=ANEXO_NOVO.link; dados.anexo_path=ANEXO_NOVO.path; dados.anexo_nome=ANEXO_NOVO.nome; }
   try{
-    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_id:EDIT_ID,p_dados:dados})});
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_ai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_num_ai:EDIT_ID,p_dados:dados})});
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     fecharDrw();
