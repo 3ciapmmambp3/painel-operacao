@@ -202,7 +202,7 @@
       ${showSec('p2') ? tab('p2','hub-p2.html','<span class="hubdot hub-p2"></span> INTELIGÊNCIA') : ''}
       ${showSec('p3') ? tab('p3','hub-p3.html','<span class="hubdot hub-p3"></span> EMPREGO OPERACIONAL') : ''}
       ${showSec('p4') ? tab('p4','hub-p4.html','<span class="hubdot hub-p4"></span> APOIO LOGÍSTICO') : ''}
-      ${(!ehColab && podeSrai) ? tab('srai','hub-srai.html','<span class="hubdot hub-srai"></span> RECURSOS DE AUTO DE INFRAÇÃO') : ''}
+      ${showSec('srai') ? tab('srai','hub-srai.html','<span class="hubdot hub-srai"></span> RECURSOS DE AUTO DE INFRAÇÃO') : ''}
       ${showSec('p5') ? tab('p5','hub-p5.html','<span class="hubdot hub-p5"></span> COMUNICAÇÃO ORGANIZACIONAL') : ''}
       ${podeGO ? tab('go','hub-go.html','🎛️ GESTÃO OPERACIONAL') : ''}
       <div class="topnav-item" id="admTopnavItem" style="display:${isAdmin?'':'none'};">

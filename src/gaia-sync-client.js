@@ -68,6 +68,7 @@
     const env=_idxAto(_sheet(wb,'envolvido'));
     const dem=_idxAto(_sheet(wb,'tipo de demanda'));
     const apr=_idxAto(_sheet(wb,'apreens'));
+    const anx=_idxAto(_sheet(wb,'anexo'));   // REDS (NUMERACAO_DOCUMENTO) + bioma
     setSt(`Lidos ${atos.length} atos de fiscalização…`);
     const fisc=[]; const payload=[]; let fora=0;
     for(const a of atos){
@@ -80,12 +81,15 @@
       const grps = gu?[gu]:[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
       const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{}, envR=(env.get(num)||[])[0]||{}, aprR=(apr.get(num)||[])[0]||{};
       const aiRows=ais.get(num)||[]; const ai0=aiRows[0]||{};
+      const anxRows=anx.get(num)||[];
+      const reds=(anxRows.map(x=>String(_g(x,'numeracao_documento')||'').trim()).find(v=>/^\d{4}-\d{9}-\d{3}$/.test(v)))||'';
+      const bioma=(anxRows.map(x=>String(_g(x,'bioma')||'').trim()).find(Boolean))||String(_g(atvR,'bioma')||'').trim();
       const base={
-        num_ato_fisc:num, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
+        num_ato_fisc:num, numero_reds:reds, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
         data_abertura:_dataISO(_g(a,'data_abertura')), situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
         operacao_vinculada:String(_g(a,'operacao_vinculada')||'').trim(), nome_operacao:String(_g(a,'nome_operacao')||'').trim(),
         tipo_demanda:String(_g(demR,'tipo_demanda')||'').trim(), demandante:String(_g(demR,'demandante')||'').trim(),
-        agenda:String(_g(atvR,'agenda')||'').trim(), bioma:'', porte:String(_g(atvR,'porte')||'').trim(),
+        agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
         latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
         bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps, raw:{}
       };
