@@ -12,6 +12,8 @@
 <script src="auth.js"></script>
 <script src="topnav.js" data-ativo="p3"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
   :root{--warn:#ffb74d}
   *{box-sizing:border-box}
@@ -92,7 +94,7 @@
     <button class="btn gold" id="b-upd" style="display:none" onclick="GaiaSync.atualizar({onOk:()=>carregar()})">🔄 Atualizar do GAIA</button>
     <button class="btn" onclick="carregar()">↻ Recarregar</button>
     <button class="btn" onclick="exportarExcel()">⬇️ Exportar Excel</button>
-    <button class="btn" onclick="window.print()">🖨️ Imprimir / PDF</button>
+    <button class="btn" onclick="gerarPDF()">🖨️ Gerar PDF</button>
   </div>
 
   <div class="controls">
@@ -284,6 +286,50 @@ function tabela(arr){
   }).join('');
   pg.style.display=totPg>1?'flex':'none';
   pg.innerHTML=`<button class="btn" onclick="PAGINA--;tabela(filtrados())" ${PAGINA<=1?'disabled':''}>←</button><span style="font-size:12px;color:var(--text-muted)">Pág ${PAGINA}/${totPg} · ${fmtN(arr.length)} atos</span><button class="btn" onclick="PAGINA++;tabela(filtrados())" ${PAGINA>=totPg?'disabled':''}>→</button>`;
+}
+
+function gerarPDF(){
+  if(!window.jspdf){ toast('PDF indisponível (sem conexão?).',true); return; }
+  const { jsPDF }=window.jspdf;
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
+  const M=14, ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+  const arr=filtrados();
+  const _s=s=>String(s==null?'':s);
+  doc.setFillColor(...ESCURO); doc.rect(0,0,pageW,20,'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...OUROC);
+  doc.text('GAIA · Atos de Fiscalização — 3ª Cia PM MAmb', M, 9);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(200,190,160);
+  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} atos (filtro atual)`, M, 15);
+  let y=28;
+  const garantir=h=>{ if(y+h>pageH-14){ doc.addPage(); y=20; } };
+  const tabela=(titulo,head,body)=>{ if(!body.length) return; garantir(16);
+    doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...MUTED); doc.text(_s(titulo).toUpperCase(), M, y);
+    doc.autoTable({ startY:y+3, head:[head], body, theme:'striped',
+      styles:{fontSize:7.5,cellPadding:2,textColor:TXT,lineColor:LINHA,lineWidth:0.1,overflow:'linebreak'},
+      headStyles:{fillColor:ESCURO,textColor:OUROC,fontStyle:'bold',fontSize:7.5},
+      alternateRowStyles:{fillColor:[247,244,235]}, margin:{top:20,bottom:14,left:M,right:M} });
+    y=doc.lastAutoTable.finalY+8; };
+  const conc=arr.filter(_conc).length, comAI=arr.filter(d=>d.tem_ai).length;
+  tabela('Resumo', ['Indicador','Valor'], [
+    ['Atos de Fiscalização', fmtN(arr.length)], ['Geraram Auto (AI)', fmtN(comAI)],
+    ['Sem Auto', fmtN(arr.length-comAI)], ['Concluídos', fmtN(conc)], ['Em Andamento', fmtN(arr.length-conc)]
+  ]);
+  const chartTab=(titulo,keyFn,lim)=>{ let m=porChaveCont(arr,keyFn); if(lim) m=m.slice(0,lim); tabela(titulo,['Item','Qtd'], m.map(([k,v])=>[_s(k), fmtN(v)])); };
+  chartTab('Por SRAI', d=>[_srai(d)]);
+  chartTab('Por Tipo de Cientificação', d=>[_tipoCien(d)]);
+  chartTab('Por Grupamento', d=>(d.grupamentos||[]).map(g=>_s(g).trim()).filter(Boolean));
+  chartTab('Por Município', d=>[d.municipio||'—']);
+  chartTab('Por Agenda', d=>[d.agenda||'—']);
+  chartTab('Por Bioma', d=>[d.bioma||'—']);
+  chartTab('Por Tipo de Demanda', d=>[d.tipo_demanda||'—']);
+  chartTab('Por Operação', d=>[d.nome_operacao||d.operacao_vinculada||'—'], 20);
+  tabela('Ranking por Militar', ['Militar','Atos'], porChaveCont(arr,d=>(d.militares||[]).map(m=>m.nome||m.matricula)).map(([k,v])=>[_s(k), fmtN(v)]));
+  tabela('Atos de Fiscalização', ['Ato Fisc.','AI','Data','Município','Autuado','Militar(es)','Situação'],
+    arr.map(d=>[_s(d.num_ato_fisc||'—'), _s(d.num_ai||'—'), _dBR(d.data_abertura), _s(d.municipio||'—'), _s(d.fiscalizado||'—'), _s((d.militares||[]).map(m=>m.nome).join(', ')||'—'), _conc(d)?'Concluído':'Em Andamento']));
+  const n=doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(`Página ${i}/${n}`, pageW-M, pageH-8, {align:'right'}); }
+  doc.save(`GAIA_Atos_Fiscalizacao_${new Date().toISOString().slice(0,10)}.pdf`);
 }
 
 function exportarExcel(){

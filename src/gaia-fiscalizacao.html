@@ -12,6 +12,8 @@
 <script src="auth.js"></script>
 <script src="topnav.js" data-ativo="srai"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
   :root{--warn:#ffb74d}   /* único token que o global.css não define */
   *{box-sizing:border-box}
@@ -104,7 +106,7 @@
     <button class="btn" data-gest onclick="abrirImport()" title="Alternativas: subir o .xlsx à mão ou usar o atalho do navegador">⬆️ Importar (.xlsx)</button>
     <button class="btn" data-gest onclick="abrirRobo()" title="Alternativa: atalho do navegador (bookmarklet)" style="font-size:11px">🔖 Atalho</button>
     <button class="btn" onclick="exportarExcel()">⬇️ Exportar Excel</button>
-    <button class="btn" onclick="window.print()">🖨️ Imprimir / PDF</button>
+    <button class="btn" onclick="gerarPDF()">🖨️ Gerar PDF</button>
     <span style="flex:1"></span>
     <button class="btn" data-gest onclick="abrirUfemg()" title="Valores da UFEMG por ano (vigência) — usados para converter em R$">⚙️ UFEMG por ano</button>
   </div>
@@ -477,6 +479,51 @@ async function salvarUfemgAno(ano){
     RATES[a]=v; if(!ano){ document.getElementById('uf-ano').value=''; document.getElementById('uf-val').value=''; }
     st.textContent=`✅ UFEMG ${a} = ${fmtRS(v)} salva.`; renderUfemgList(); calcular();
   }catch(e){ st.textContent='❌ Erro: '+e.message; }
+}
+
+function gerarPDF(){
+  if(!window.jspdf){ toast('PDF indisponível (sem conexão?).',true); return; }
+  const { jsPDF }=window.jspdf;
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
+  const M=14, ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+  const arr=filtrados(); const rsOn=Object.keys(RATES||{}).length>0; const _s=s=>String(s==null?'':s);
+  doc.setFillColor(...ESCURO); doc.rect(0,0,pageW,20,'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...OUROC);
+  doc.text('GAIA · Autos de Infração — 3ª Cia PM MAmb', M, 9);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(200,190,160);
+  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual)`, M, 15);
+  let y=28;
+  const garantir=h=>{ if(y+h>pageH-14){ doc.addPage(); y=20; } };
+  const tabela=(titulo,head,body)=>{ if(!body.length) return; garantir(16);
+    doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...MUTED); doc.text(_s(titulo).toUpperCase(), M, y);
+    doc.autoTable({ startY:y+3, head:[head], body, theme:'striped',
+      styles:{fontSize:7.5,cellPadding:2,textColor:TXT,lineColor:LINHA,lineWidth:0.1,overflow:'linebreak'},
+      headStyles:{fillColor:ESCURO,textColor:OUROC,fontStyle:'bold',fontSize:7.5},
+      alternateRowStyles:{fillColor:[247,244,235]}, margin:{top:20,bottom:14,left:M,right:M} });
+    y=doc.lastAutoTable.finalY+8; };
+  const conc=arr.filter(_conc).length, vU=arr.reduce((s,d)=>s+(+d.valor_multa_simples_ufemg||0),0), vRS=arr.reduce((s,d)=>s+_rsAto(d),0);
+  tabela('Resumo', ['Indicador','Valor'], [
+    ['Total de Autos (AI)', fmtN(arr.length)], ['Concluídos', fmtN(conc)], ['Em Andamento', fmtN(arr.length-conc)],
+    ['Multa Simples (UFEMG)', fmtN(Math.round(vU))], ['Multa Simples (R$)', rsOn?fmtRS(vRS):'defina a UFEMG por ano']
+  ]);
+  const chartTab=(titulo,keyFn,lim)=>{ let m=agrupar(arr,keyFn).map(([k,v])=>[k,v.length]).sort((a,b)=>b[1]-a[1]); if(lim) m=m.slice(0,lim); tabela(titulo,['Item','Qtd'], m.map(([k,v])=>[_s(k), fmtN(v)])); };
+  chartTab('Por SRAI', d=>_srai(d));
+  chartTab('Por Tipo de Cientificação', d=>_tipoCien(d));
+  chartTab('Por Penalidade', d=>_penalidade(d));
+  chartTab('Por Tipo de Demanda', d=>d.tipo_demanda||'—', 15);
+  chartTab('Por Agenda', d=>d.agenda||'—');
+  chartTab('Por Operação', d=>d.nome_operacao||d.operacao_vinculada||'—', 20);
+  // por grupamento (expande múltiplos)
+  { const mg=new Map(); arr.forEach(d=>(d.grupamentos||[]).forEach(g=>{ g=_s(g).trim()||'—'; mg.set(g,(mg.get(g)||0)+1); })); tabela('Por Grupamento',['Grupamento','Qtd'], [...mg.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,fmtN(v)])); }
+  // ranking militar
+  { const mm=new Map(); arr.forEach(d=>(d.militares||[]).forEach(m=>{ const k=m.nome||m.matricula||'—'; mm.set(k,(mm.get(k)||0)+1); })); tabela('Ranking por Militar',['Militar','Autos'], [...mm.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,fmtN(v)])); }
+  // tabela principal
+  tabela('Autos de Infração', ['Auto (AI)','Data','Município','Autuado','Militar(es)','UFEMG','Situação'],
+    arr.map(d=>[_s(d.num_ai||'—'), _dBR(d.data_abertura), _s(d.municipio||'—'), _s(d.fiscalizado||'—'), _s((d.militares||[]).map(m=>m.nome).join(', ')||'—'), fmtN(Math.round(+d.valor_multa_simples_ufemg||0)), _conc(d)?'Concluído':'Em Andamento']));
+  const n=doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.text(`Página ${i}/${n}`, pageW-M, pageH-8, {align:'right'}); }
+  doc.save(`GAIA_Autos_Infracao_${new Date().toISOString().slice(0,10)}.pdf`);
 }
 
 function exportarExcel(){
