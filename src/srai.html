@@ -11,6 +11,8 @@
 <script src="auth.js"></script>
 <script src="topnav.js" data-ativo="srai"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <style>
   body{padding-bottom:50px}
   .wrap{max-width:1280px;margin:20px auto 0;padding:0 18px}
@@ -118,6 +120,7 @@
     <div class="ph-actions">
       <button class="btn-outline btn-sm" data-gest onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
       <button class="btn-outline btn-sm" onclick="exportarExcel()" title="Baixar a lista em Excel">⬇️ Excel</button>
+      <button class="btn-outline btn-sm" onclick="gerarPDF()" title="Relatório em PDF (paginado)">🖨️ PDF</button>
       <button class="btn-outline btn-sm" data-gest onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
       <button class="btn-gold btn-sm" data-gaia onclick="GaiaSync.atualizar({onOk:()=>recarregarGaia()})" title="1 clique: atualiza do GAIA por você (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
       <button class="btn-outline btn-sm" data-gaia onclick="abrirGaiaUpd()" title="Alternativas: atalho do navegador ou planilha" style="font-size:11px">🔖 Alternativas</button>
@@ -741,6 +744,43 @@ async function sincronizar(){
 }
 
 /* ─── Exportar Excel ─── */
+function _srai(d){ const g=d.grupamento||(d.grupamentos&&d.grupamentos[0])||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
+function gerarPDF(){
+  if(!window.jspdf){ toast('PDF indisponível (sem conexão?).',true); return; }
+  const arr=filtrados();
+  if(!arr.length){ toast('Nada para gerar com os filtros atuais.', true); return; }
+  const { jsPDF }=window.jspdf;
+  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
+  const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
+  const M=12, ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+  const s=x=>String(x==null?'':x), fN=n=>(n||0).toLocaleString('pt-BR'), cnt=(a,f)=>{const m=new Map();a.forEach(d=>{const k=f(d)||'—';m.set(k,(m.get(k)||0)+1);});return [...m.entries()].sort((x,y)=>y[1]-x[1]);};
+  doc.setFillColor(...ESCURO); doc.rect(0,0,pageW,18,'F');
+  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...OUROC);
+  doc.text('Controle de Autos de Infração — SRAI · 3ª Cia PM MAmb', M, 8);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(200,190,160);
+  const conc=arr.filter(d=>d.status==='concluido').length;
+  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual) · ${conc} concluídos · ${arr.length-conc} pendentes`, M, 14);
+  let y=26;
+  const garantir=h=>{ if(y+h>pageH-12){ doc.addPage(); y=18; } };
+  const tabela=(titulo,head,body,colStyles)=>{ if(!body.length) return; garantir(14);
+    doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(s(titulo).toUpperCase(), M, y);
+    doc.autoTable({ startY:y+2, head:[head], body, theme:'striped',
+      styles:{fontSize:7,cellPadding:1.6,textColor:TXT,lineColor:LINHA,lineWidth:0.1,overflow:'linebreak'},
+      headStyles:{fillColor:ESCURO,textColor:OUROC,fontStyle:'bold',fontSize:7},
+      alternateRowStyles:{fillColor:[247,244,235]}, columnStyles:colStyles||{}, margin:{top:18,bottom:12,left:M,right:M} });
+    y=doc.lastAutoTable.finalY+7; };
+  tabela('Por SRAI', ['SRAI','Qtd'], cnt(arr,_srai).map(([k,v])=>[s(k),fN(v)]));
+  tabela('Por Tipo de Cientificação', ['Tipo','Qtd'], cnt(arr,d=>d.tipo_cientificacao||'—').map(([k,v])=>[s(k),fN(v)]));
+  tabela('Autos de Infração', ['Auto (AI)','REDS','Data','Grupamento','Autuado','Tipo Cient.','Situação','Postagem'],
+    arr.map(d=>[ s(d.numero_auto||'—'), s(d.numero_reds||'—'), _dBR(d.data_relatorio||d.data_auto),
+      s(_grpNome(d.grupamento)), s(d.fiscalizado||'—'), s(d.tipo_cientificacao||'—'),
+      s(d.situacao||'—'), d.status==='concluido'?'Concluído':'Pendente' ]),
+    {0:{cellWidth:28},4:{cellWidth:40}});
+  const n=doc.internal.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFontSize(7); doc.setTextColor(...MUTED); doc.text(`Página ${i}/${n}`, pageW-M, pageH-6, {align:'right'}); }
+  doc.save(`SRAI_Autos_Infracao_${new Date().toISOString().slice(0,10)}.pdf`);
+}
+
 function exportarExcel(){
   const arr=filtrados();
   if(!arr.length){ toast('Nada para exportar com os filtros atuais.', true); return; }
