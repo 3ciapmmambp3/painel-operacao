@@ -642,32 +642,8 @@ function abrirDrw(id){
         + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:4px">Dados oficiais importados do GAIA — não editáveis aqui.</div>`
         + `</div>`
       : `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:var(--text-hint);font-size:11px">Sem correspondência no GAIA. Use <b>🔄 Atualizar do GAIA</b> para trazer autuado, bens e situação oficiais.</div>`);
-  // Cientificação (GAIA) — aba inteira, uma linha por cientificado
-  const cienArr = Array.isArray(d.cientificacoes) ? d.cientificacoes : [];
-  const elCien = document.getElementById('drw-cien');
-  if(cienArr.length){
-    elCien.innerHTML = `<div style="margin-top:10px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:rgba(212,185,104,.06)">`
-      + `<b style="color:var(--gold-light)">📨 Cientificação (GAIA)</b>`
-      + cienArr.map(c=>{
-          const li=[];
-          if(c.nome) li.push(`<b>Cientificado:</b> ${_e(c.nome)}${c.cpf_cnpj?` <span class="mono">(${_e(c.cpf_cnpj)})</span>`:''}`);
-          if(c.tipo) li.push(`<b>Tipo:</b> ${_e(c.tipo)}`);
-          if(c.envolvimento) li.push(`<b>Envolvimento:</b> ${_e(c.envolvimento)}`);
-          if(c.adesao_previa) li.push(`<b>Adesão prévia:</b> ${_e(c.adesao_previa)}`);
-          if(c.abertura) li.push(`<b>Abertura:</b> ${_dBR(c.abertura)}`);
-          if(c.conclusao) li.push(`<b>Conclusão:</b> ${_dBR(c.conclusao)}`);
-          if(c.envio_termo) li.push(`<b>Envio termo/ofício:</b> ${_dBR(c.envio_termo)}`);
-          if(c.rastreamento) li.push(`<b>Rastreamento:</b> <span class="mono">${_e(c.rastreamento)}</span>`);
-          if(c.recebimento_termo) li.push(`<b>Recebimento termo:</b> ${_dBR(c.recebimento_termo)}`);
-          if(c.publicacao_diario) li.push(`<b>Diário Oficial:</b> ${_dBR(c.publicacao_diario)}`);
-          if(c.correspondencia_entregue) li.push(`<b>Correspondência entregue:</b> ${_e(c.correspondencia_entregue)}`);
-          if(c.comprovante) li.push(`<b>Comprovante:</b> ${_e(c.comprovante)}`);
-          if(c.status) li.push(`<b>Status:</b> ${_e(c.status)}`);
-          return `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);font-size:11.5px;line-height:1.55">${li.join(' · ')}</div>`;
-        }).join('')
-      + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:6px">Importado do GAIA (aba Cientificação). Os campos editáveis abaixo já vêm preenchidos a partir daqui quando você ainda não preencheu.</div>`
-      + `</div>`;
-  } else { elCien.innerHTML=''; }
+  // Cientificação (GAIA) — carregada SOB DEMANDA (a lista não traz a aba inteira)
+  _carregarCien(d);
   // Tipo de Cientificação — preserva valor fora da lista (ex.: importado "Imediata"/"Posterior")
   const selTipo=document.getElementById('e-tipo');
   Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
@@ -720,6 +696,43 @@ function _militaresLongo(d){
   if(d.motorista) parts.push('Mot '+_soNome(d.motorista));
   (d.patrulheiros||'').split(/\s*[;,]\s*|\s*\/\s*/).map(_soNome).filter(Boolean).forEach(p=>parts.push(p));
   return parts.join(', ');
+}
+async function _carregarCien(d){
+  const elCien=document.getElementById('drw-cien'); if(!elCien) return;
+  elCien.innerHTML='<div class="hint" style="margin-top:10px">Carregando cientificação do GAIA…</div>';
+  const antes=document.getElementById('e-tipo').value;
+  let arr=[];
+  try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_cientificacao`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_num_ai:d.numero_auto||d.id})}); const j=await r.json(); arr=Array.isArray(j)?j:[]; }catch(e){}
+  if(EDIT_ID!==d.id) return;   // a gaveta mudou enquanto buscava
+  d.cientificacoes=arr;
+  // refina o Tipo de Cientificação (agora com adesão prévia) se não foi mexido manualmente
+  const selTipo=document.getElementById('e-tipo');
+  if(selTipo.value===antes){ const lbl=_tipoLabel(d); if(lbl){ Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove()); if(!Array.from(selTipo.options).some(o=>o.value===lbl)){ const op=document.createElement('option'); op.value=lbl; op.textContent=lbl+' (GAIA)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);} selTipo.value=lbl; } }
+  _renderCienPanel(elCien, arr);
+}
+function _renderCienPanel(elCien, cienArr){
+  if(!Array.isArray(cienArr) || !cienArr.length){ elCien.innerHTML=''; return; }
+  elCien.innerHTML = `<div style="margin-top:10px;padding:9px 11px;border:1px solid var(--border);border-radius:8px;background:rgba(212,185,104,.06)">`
+    + `<b style="color:var(--gold-light)">📨 Cientificação (GAIA)</b>`
+    + cienArr.map(c=>{
+        const li=[];
+        if(c.nome) li.push(`<b>Cientificado:</b> ${_e(c.nome)}${c.cpf_cnpj?` <span class="mono">(${_e(c.cpf_cnpj)})</span>`:''}`);
+        if(c.tipo) li.push(`<b>Tipo:</b> ${_e(c.tipo)}`);
+        if(c.envolvimento) li.push(`<b>Envolvimento:</b> ${_e(c.envolvimento)}`);
+        if(c.adesao_previa) li.push(`<b>Adesão prévia:</b> ${_e(c.adesao_previa)}`);
+        if(c.abertura) li.push(`<b>Abertura:</b> ${_dBR(c.abertura)}`);
+        if(c.conclusao) li.push(`<b>Conclusão:</b> ${_dBR(c.conclusao)}`);
+        if(c.envio_termo) li.push(`<b>Envio termo/ofício:</b> ${_dBR(c.envio_termo)}`);
+        if(c.rastreamento) li.push(`<b>Rastreamento:</b> <span class="mono">${_e(c.rastreamento)}</span>`);
+        if(c.recebimento_termo) li.push(`<b>Recebimento termo:</b> ${_dBR(c.recebimento_termo)}`);
+        if(c.publicacao_diario) li.push(`<b>Diário Oficial:</b> ${_dBR(c.publicacao_diario)}`);
+        if(c.correspondencia_entregue) li.push(`<b>Correspondência entregue:</b> ${_e(c.correspondencia_entregue)}`);
+        if(c.comprovante) li.push(`<b>Comprovante:</b> ${_e(c.comprovante)}`);
+        if(c.status) li.push(`<b>Status:</b> ${_e(c.status)}`);
+        return `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border);font-size:11.5px;line-height:1.55">${li.join(' · ')}</div>`;
+      }).join('')
+    + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:6px">Importado do GAIA (aba Cientificação). Os campos editáveis abaixo já vêm preenchidos a partir daqui quando você ainda não preencheu.</div>`
+    + `</div>`;
 }
 function fecharDrw(){ document.getElementById('ov').classList.remove('open'); document.getElementById('drw').classList.remove('open'); EDIT_ID=null; }
 function onBens(){ document.getElementById('fld-bensdesc').style.display = document.getElementById('e-bens').value==='Sim'?'':'none'; }
