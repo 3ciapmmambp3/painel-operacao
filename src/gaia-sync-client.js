@@ -69,6 +69,7 @@
     const dem=_idxAto(_sheet(wb,'tipo de demanda'));
     const apr=_idxAto(_sheet(wb,'apreens'));
     const anx=_idxAto(_sheet(wb,'anexo'));   // REDS (NUMERACAO_DOCUMENTO) + bioma
+    const cien=_idxAto(_sheet(wb,'cientific'));   // tipo/status de cientificação
     setSt(`Lidos ${atos.length} atos de fiscalização…`);
     const fisc=[]; const payload=[]; let fora=0;
     for(const a of atos){
@@ -84,6 +85,9 @@
       const anxRows=anx.get(num)||[];
       const reds=(anxRows.map(x=>String(_g(x,'numeracao_documento')||'').trim()).find(v=>/^\d{4}-\d{9}-\d{3}$/.test(v)))||'';
       const bioma=(anxRows.map(x=>String(_g(x,'bioma')||'').trim()).find(Boolean))||String(_g(atvR,'bioma')||'').trim();
+      const cienRows=cien.get(num)||[];
+      const tipoCien=(cienRows.map(x=>String(_g(x,'tipo_cientificacao')||'').trim()).find(Boolean))||'';
+      const statCien=(cienRows.map(x=>String(_g(x,'status_cientificacao')||'').trim()).find(Boolean))||'';
       const base={
         num_ato_fisc:num, numero_reds:reds, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
         data_abertura:_dataISO(_g(a,'data_abertura')), situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
@@ -91,7 +95,8 @@
         tipo_demanda:String(_g(demR,'tipo_demanda')||'').trim(), demandante:String(_g(demR,'demandante')||'').trim(),
         agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
         latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
-        bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps, raw:{}
+        bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps,
+        raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien}
       };
       fisc.push(Object.assign({}, base, {
         num_ai:String(_g(ai0,'num_ai')||'').trim(),

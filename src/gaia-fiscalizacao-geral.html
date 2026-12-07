@@ -52,7 +52,7 @@
   .rowb .seg.one{background:linear-gradient(90deg,var(--gold),var(--gold-light))}
   .rowb .vv{width:70px;min-width:70px;text-align:right;color:var(--text-muted);font-variant-numeric:tabular-nums}
   .leg{font-size:11px;color:var(--text-hint);margin-top:6px}
-  #c-sit,#c-tipo,#c-mil,#c-grup,#c-muni,#c-mes,#c-agenda,#c-bioma,#c-op,#c-ai{max-height:340px;overflow-y:auto;overflow-x:hidden;padding-right:6px}
+  #c-sit,#c-tipo,#c-mil,#c-grup,#c-muni,#c-mes,#c-agenda,#c-bioma,#c-op,#c-ai,#c-srai,#c-cien{max-height:340px;overflow-y:auto;overflow-x:hidden;padding-right:6px}
   #c-grup .rowb{align-items:flex-start}
   #c-grup .nm{white-space:normal;overflow:visible;text-overflow:clip;width:210px;min-width:210px;line-height:1.25;font-size:11px}
   .tblwrap{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;overflow:auto}
@@ -97,7 +97,7 @@
 
   <div class="controls">
     <span class="lbl">Buscar</span>
-    <input id="f-busca" placeholder="Ato, autuado, operação, militar ou nº PM…" oninput="debFiltro()" style="min-width:200px">
+    <input id="f-busca" placeholder="Ato, autuado, CPF/CNPJ, operação, militar ou nº PM…" oninput="debFiltro()" style="min-width:200px">
     <span class="lbl">Grupamento</span>
     <select id="f-grup" onchange="calcular()"><option value="">Todos</option></select>
     <span class="lbl">Militar</span>
@@ -120,6 +120,8 @@
   <div style="font-size:11.5px;color:var(--text-hint);margin:-6px 0 14px">"<b>Geraram Auto (AI)</b>" conta <b>atos de fiscalização</b> com ao menos um auto. Como uma mesma fiscalização pode lavrar vários autos, este número é <b>menor</b> que o total de <b>autos de infração</b> mostrado no Controle de Auto de Infração (SRAI).</div>
 
   <div class="grid">
+    <div class="card"><h3>Por SRAI</h3><div id="c-srai"></div><div class="leg">15ª RPM = 4º/5º Pel · 8ª RPM = 1º Pel · 12ª RPM = 2º/3º Pel.</div></div>
+    <div class="card"><h3>Por Tipo de Cientificação</h3><div id="c-cien"></div></div>
     <div class="card"><h3>Gerou Auto de Infração?</h3><div id="c-ai"></div></div>
     <div class="card"><h3>Situação da Fiscalização</h3><div id="c-sit"></div></div>
     <div class="card"><h3>Por Tipo de Demanda</h3><div id="c-tipo"></div></div>
@@ -157,6 +159,8 @@ function toast(m,err){ const t=document.getElementById('toast'); t.textContent=m
 function fmtN(v){ return (v||0).toLocaleString('pt-BR'); }
 function _dBR(d){ if(!d) return '—'; const p=String(d).slice(0,10).split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:d; }
 const _conc=d=>/conclu/i.test(d.situacao_fiscalizacao||'');
+function _srai(d){ const g=(d.grupamentos&&d.grupamentos[0])||d.grupamento||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
+function _tipoCien(d){ return (d.raw&&d.raw.tipo_cientificacao)||'—'; }
 
 async function boot(){
   if(podeAtualizar(sessao)) document.getElementById('b-upd').style.display='';
@@ -205,8 +209,8 @@ function filtrados(){
     if(df && (!dt||dt>df)) return false;
     if(q){
       const _mils=(d.militares||[]).map(m=>`${m.nome||''} ${m.matricula||''}`).join(' ');
-      const txt=`${d.num_ato_fisc||''} ${d.num_ai||''} ${d.fiscalizado||''} ${d.nome_operacao||''} ${d.municipio||''} ${d.servidores||''} ${_mils}`.toLowerCase();
-      const dig=(d.num_ato_fisc||'').replace(/\D/g,'')+' '+(d.num_ai||'').replace(/\D/g,'')+' '+(d.militares||[]).map(m=>String(m.matricula||'').replace(/\D/g,'')).join(' ');
+      const txt=`${d.num_ato_fisc||''} ${d.num_ai||''} ${d.fiscalizado||''} ${d.doc_fiscalizado||''} ${d.nome_operacao||''} ${d.municipio||''} ${d.servidores||''} ${_mils}`.toLowerCase();
+      const dig=(d.num_ato_fisc||'').replace(/\D/g,'')+' '+(d.num_ai||'').replace(/\D/g,'')+' '+(d.doc_fiscalizado||'').replace(/\D/g,'')+' '+(d.militares||[]).map(m=>String(m.matricula||'').replace(/\D/g,'')).join(' ');
       if(!(txt.includes(q)||(qd&&dig.includes(qd)))) return false;
     }
     return true;
@@ -240,6 +244,8 @@ function calcular(){
     kpi('Militares', fmtN(mils.size)),
     kpi('Autuados distintos', fmtN(autuados.size))
   ].join('');
+  barras('c-srai', porChaveCont(arr,d=>[_srai(d)]).map(([k,v])=>[k,v,'one']),{simple:true});
+  barras('c-cien', porChaveCont(arr,d=>[_tipoCien(d)]).map(([k,v])=>[k,v,'one']).slice(0,12),{simple:true});
   barras('c-ai',[['Gerou AI',comAI,'c'],['Sem AI',semAI,'a']],{simple:true});
   barras('c-sit',[['Concluído',conc,'c'],['Em Andamento',and,'a']],{simple:true});
   barras('c-tipo', porChaveCont(arr,d=>[d.tipo_demanda||'—']).map(([k,v])=>[k,v,'one']).slice(0,15),{simple:true});
