@@ -1,0 +1,244 @@
+/* ══════════════════════════════════════════════════════════════════════
+   gaia-sync-client.js — "Atualizar do GAIA" em 1 clique (robô no servidor)
+   ----------------------------------------------------------------------
+   Usado pelo dashboard (gaia-fiscalizacao.html) e pela SRAI (srai.html).
+   Chama a função de borda gaia-sync (login + gera + baixa o Relatório
+   Unificado da 3ª Cia), recebe o xlsx, casa os Servidores com o efetivo e
+   grava via gaia_importar. Cada militar (SRAI/Aux P3/Admin) cadastra a senha
+   do GAIA uma vez — ela vai cifrada p/ o servidor; o painel nunca a guarda.
+
+   Requer no page: XLSX (SheetJS), SB_AUTH_URL, SB_AUTH_KEY, sessao (token),
+   e GRUPAMENTOS/efetivo via RPC. Expõe window.GaiaSync.atualizar({onOk}).
+   ══════════════════════════════════════════════════════════════════════ */
+(function(){
+  'use strict';
+  var FN = () => `${SB_AUTH_URL}/functions/v1/gaia-sync`;
+  var H  = () => ({ apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' });
+  var _e = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  var EF = null;
+
+  async function _post(acao, extra){
+    const r = await fetch(FN(), { method:'POST', headers:H(), body:JSON.stringify(Object.assign({ acao, token: sessao.token }, extra||{})) });
+    let j=null; try{ j=await r.json(); }catch(e){}
+    return { http:r.status, j:j||{} };
+  }
+
+  // ── casamento com o efetivo (mesma regra do dashboard) ──
+  function _norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z\s]/g,' ').replace(/\s+/g,' ').trim(); }
+  function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
+  function _numBR(x){ if(x==null||x==='') return 0; const s=String(x).trim(); if(/^\d+[.,]?\d*$/.test(s)&&!s.includes(',')&&(s.match(/\./g)||[]).length<=1){ const n=parseFloat(s); if(!isNaN(n)) return n; } const n=parseFloat(s.replace(/\./g,'').replace(',','.')); return isNaN(n)?0:n; }
+  function _dataISO(v){ if(v==null||v==='') return ''; if(v instanceof Date){ const o=v.getTimezoneOffset(); return new Date(v.getTime()-o*60000).toISOString().slice(0,10); } const s=String(v).trim(); let m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if(m) return `${m[3]}-${m[2]}-${m[1]}`; m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return m[0]; return ''; }
+  var GCOL={num_ai:'NUM_AI',af_vinculado:'AF_VINCULADO',num_ato_fisc:'NUM_ATO_FISC',municipio:'LOCAL_FISCALIZACAO_ATO',data_abertura:'DATA_ABERTURA_ATO',fiscalizado:'FISCALIZADO',doc_fiscalizado:'DOC_FISCALIZADO',nome_envolvido:'NOME_ENVOLVIDO',cpf_envolvido:'NUM_CPF_CNPJ_ENVOLVIDO',descricao_infracao:'DESCRICAO_INFRACAO',codigo_ai:'CODIGO',descricao_codigo:'DESCRICAO_CODIGO_AI',valor_multa_simples_ufemg:'VALOR_MULTA_SIMPLES_UFEMG',valor_multa_diaria_ufemg:'VALOR_MULTA_DIARIA_UFEMG',valor_advertencia_ufemg:'VALOR_ADVERTENCIA_UFEMG',agenda:'AGENDA',bioma:'BIOMA',porte:'PORTE',latitude:'LATITUDE',longitude:'LONGITUDE',status_af:'STATUS_AF',status_ai:'STATUS_AI',situacao_fiscalizacao:'SITUACAO_FISCALIZACAO',tipo_demanda:'TIPO_DEMANDA',demandante:'DEMANDANTE',operacao_vinculada:'OPERACAO_VINCULADA',nome_operacao:'NOME_OPERACAO',servidores:'Servidores',bem_apreendido:'BEM_APREENDIDO',valoracao_bem:'VALORACAO_BEM'};
+  async function _efetivo(){ if(EF) return EF; try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}); const j=await r.json(); EF=Array.isArray(j)?j:[]; }catch(e){ EF=[]; } return EF; }
+  function _casar(nome){ const g=_toks(nome); if(!g.length) return null; const gs=new Set(g); let best=null,bn=0; for(const m of EF){ const mt=_toks(m.nome_completo); if(!mt.length) continue; let sh=0; for(const t of mt) if(gs.has(t)) sh++; const ex=_norm(m.nome_completo)===_norm(nome); if((ex||sh>=2)&&sh>bn){ best={matricula:m.matricula,nome:m.nome_completo,grupamento_id:m.grupamento_id}; bn=sh; } } return best; }
+  // escopo pela UNIDADE do ato (referência à 3ª Cia) e nome do grupamento pelo Pel/Gp
+  function _is3Cia(uni){ const n=String(uni||'').toUpperCase().replace(/[^0-9A-Z]/g,' ').replace(/\s+/g,' '); return /\b3 CIA PM MAMB\b/.test(n) || /\b3 CIA\b/.test(n); }
+  var _GPMAP=null;
+  function _montarGpMap(){ _GPMAP=new Map(); (EF||[]).forEach(m=>{ const id=m.grupamento_id||''; const gp=(id.match(/(\d+)\s*GP/i)||[])[1], pel=(id.match(/(\d+)\s*PEL/i)||[])[1]; if(gp&&pel&&!_GPMAP.has(gp+'|'+pel)) _GPMAP.set(gp+'|'+pel,id); }); }
+  function _grupDaUnidade(uni){ if(!uni) return null; const pel=(uni.match(/(\d+)\s*º?\s*Pel/i)||[])[1], gp=(uni.match(/(\d+)\s*º?\s*Gp/i)||[])[1]; if(!gp||!pel) return null; if(_GPMAP&&_GPMAP.has(gp+'|'+pel)) return _GPMAP.get(gp+'|'+pel); return gp+' GP / '+pel+' PEL / 3 Cia PM MAmb'; }
+
+  // ── leitura tolerante de colunas/abas (acento/variação) ──
+  function _na(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim(); }
+  function _sheet(wb, pref){ pref=_na(pref); const sn=wb.SheetNames.find(x=>_na(x).indexOf(pref)===0); return sn?XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:''}):[]; }
+  function _g(row, needle){ needle=_na(needle); let k; for(k in row){ if(_na(k)===needle) return row[k]; } for(k in row){ if(_na(k).indexOf(needle)===0) return row[k]; } for(k in row){ if(_na(k).indexOf(needle)>=0) return row[k]; } return ''; }
+  function _idxAto(rows){ const m=new Map(); rows.forEach(r=>{ const k=String(_g(r,'num_ato_fisc')||'').trim(); if(!k) return; (m.get(k)||m.set(k,[]).get(k)).push(r); }); return m; }
+  var _MATMAP=null;
+  function _montarMatMap(){ _MATMAP=new Map(); (EF||[]).forEach(m=>{ const d=String(m.matricula||'').replace(/\D/g,''); if(d&&!_MATMAP.has(d)) _MATMAP.set(d,m); }); }
+  function _milEquipe(masp, nome){
+    const d=String(masp||'').replace(/\D/g,'');
+    const m = d && _MATMAP ? _MATMAP.get(d) : null;
+    if(m) return {matricula:m.matricula, nome:m.nome_completo, grupamento_id:m.grupamento_id};
+    const c = nome ? _casar(nome) : null; if(c) return c;
+    return nome ? {matricula:(d||nome), nome:nome, grupamento_id:''} : null;   // mantém o integrante mesmo sem casar
+  }
+
+  async function _importarXlsx(buf, setSt){
+    await _efetivo(); _montarGpMap(); _montarMatMap();
+    const wb=XLSX.read(buf,{type:'array',cellDates:true});
+    if(wb.SheetNames.length>3 && wb.SheetNames.some(s=>_na(s).indexOf('ato de fisc')===0)) return await _parseMultiaba(wb, setSt);
+    return await _parseSingle(wb, setSt);
+  }
+
+  // ── MULTIABA (Gerar Relatório): junta as abas por NUM_ATO_FISC ──
+  async function _parseMultiaba(wb, setSt){
+    const atos=_sheet(wb,'ato de fisc');
+    const equipe=_idxAto(_sheet(wb,'equipe'));
+    const ais=_idxAto(_sheet(wb,'auto de infra'));
+    const atv=_idxAto(_sheet(wb,'atividade'));
+    const env=_idxAto(_sheet(wb,'envolvido'));
+    const dem=_idxAto(_sheet(wb,'tipo de demanda'));
+    const apr=_idxAto(_sheet(wb,'apreens'));
+    setSt(`Lidos ${atos.length} atos de fiscalização…`);
+    const fisc=[]; const payload=[]; let fora=0;
+    for(const a of atos){
+      const num=String(_g(a,'num_ato_fisc')||'').trim(); if(!num) continue;
+      const uni=String(_g(a,'unidade do respons')||_g(a,'unidade')||'').trim();
+      if(uni && !_is3Cia(uni)){ fora++; continue; }
+      const mil=[]; const seen=new Set();
+      (equipe.get(num)||[]).forEach(e=>{ const m=_milEquipe(_g(e,'masp'), _g(e,'nome_integrante')||_g(e,'nome')); if(m){ const key=m.matricula||m.nome; if(!seen.has(key)){ seen.add(key); mil.push(m); } } });
+      const gu=_grupDaUnidade(uni);
+      const grps = gu?[gu]:[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
+      const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{}, envR=(env.get(num)||[])[0]||{}, aprR=(apr.get(num)||[])[0]||{};
+      const aiRows=ais.get(num)||[]; const ai0=aiRows[0]||{};
+      const base={
+        num_ato_fisc:num, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
+        data_abertura:_dataISO(_g(a,'data_abertura')), situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
+        operacao_vinculada:String(_g(a,'operacao_vinculada')||'').trim(), nome_operacao:String(_g(a,'nome_operacao')||'').trim(),
+        tipo_demanda:String(_g(demR,'tipo_demanda')||'').trim(), demandante:String(_g(demR,'demandante')||'').trim(),
+        agenda:String(_g(atvR,'agenda')||'').trim(), bioma:'', porte:String(_g(atvR,'porte')||'').trim(),
+        latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
+        bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps, raw:{}
+      };
+      fisc.push(Object.assign({}, base, {
+        num_ai:String(_g(ai0,'num_ai')||'').trim(),
+        fiscalizado:String(_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
+        doc_fiscalizado:String(_g(ai0,'doc_fiscalizado')||_g(envR,'cpf')||'').trim(),
+        descricao_infracao:String(_g(ai0,'descricao_infracao')||'').trim(),
+        af_vinculado:String(_g(ai0,'af_vinculado')||'').trim(), status_af:'', status_ai:String(_g(ai0,'status_ai')||'').trim()
+      }));
+      for(const ai of aiRows){
+        const numai=String(_g(ai,'num_ai')||'').trim(); if(!numai) continue;
+        payload.push(Object.assign({}, base, {
+          num_ai:numai, af_vinculado:String(_g(ai,'af_vinculado')||'').trim(),
+          fiscalizado:String(_g(ai,'fiscalizado')||'').trim(), doc_fiscalizado:String(_g(ai,'doc_fiscalizado')||'').trim(),
+          nome_envolvido:String(_g(envR,'nome_envolvido')||'').trim(), cpf_envolvido:String(_g(envR,'cpf')||'').trim(),
+          descricao_infracao:String(_g(ai,'descricao_infracao')||'').trim(), codigo_ai:String(_g(ai,'codigo')||'').trim(),
+          descricao_codigo:String(_g(ai,'descricao_codigo')||'').trim(),
+          valor_multa_simples_ufemg:(_g(ai,'valor_multa_simples')===''?'':String(_numBR(_g(ai,'valor_multa_simples')))),
+          valor_multa_diaria_ufemg:(_g(ai,'valor_multa_diaria')===''?'':String(_numBR(_g(ai,'valor_multa_diaria')))),
+          valor_advertencia_ufemg:(_g(ai,'valor_advertencia')===''?'':String(_numBR(_g(ai,'valor_advertencia')))),
+          status_af:'', status_ai:String(_g(ai,'status_ai')||'').trim(), valoracao_bem:''
+        }));
+      }
+    }
+    if(!fisc.length && !payload.length){ setSt('Nenhum ato da 3ª Cia encontrado.'); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:atos.length}; }
+    return await _gravar(fisc, payload, fora, atos.length, setSt);
+  }
+
+  // ── legado: UNIFICADO (uma aba só, colunas GCOL) ──
+  async function _parseSingle(wb, setSt){
+    const ws=wb.Sheets[wb.SheetNames.find(n=>/ato/i.test(n))||wb.SheetNames[0]];
+    const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
+    const UNICOL = rows.length ? (Object.keys(rows[0]).find(k=>/unidade/i.test(k)&&/respons/i.test(k)) || Object.keys(rows[0]).find(k=>/unidade/i.test(k))) : null;
+    setSt(`Lidas ${rows.length} linhas…`);
+    const payload=[]; const fisc=[]; let fora=0;
+    for(const row of rows){
+      const uni = UNICOL ? String(row[UNICOL]||'').trim() : '';
+      if(uni && !_is3Cia(uni)){ fora++; continue; }
+      const serv=String(row[GCOL.servidores]||'').trim();
+      const mil=[]; const seen=new Set();
+      serv.split('|').map(s=>s.trim()).filter(Boolean).forEach(n=>{ const m=_casar(n); if(m&&!seen.has(m.matricula)){ seen.add(m.matricula); mil.push(m); } });
+      const gu=_grupDaUnidade(uni);
+      const grps = gu ? [gu] : [...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
+      const o={militares:mil,grupamentos:grps,raw:{}};
+      for(const k in GCOL){ let v=row[GCOL[k]]; if(k==='data_abertura') v=_dataISO(v); else if(/ufemg|latitude|longitude/.test(k)) v=(v===''?'':String(_numBR(v))); else v=(v==null?'':String(v).trim()); o[k]=v; }
+      if(o.num_ato_fisc) fisc.push(o);
+      if(o.num_ai) payload.push(o);
+    }
+    if(!payload.length && !fisc.length){ setSt(`Nenhum ato da 3ª Cia (${rows.length} lidas).`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:rows.length}; }
+    return await _gravar(fisc, payload, fora, rows.length, setSt);
+  }
+
+  // ── grava os dois: gaia_fiscalizacoes (todos) + gaia_atos (com AI) ──
+  async function _gravar(fisc, payload, fora, lidas, setSt){
+    for(let i=0;i<fisc.length;i+=200){
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:fisc.slice(i,i+200)})});
+      const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      setSt(`Gravando fiscalizações… ${Math.min(i+200,fisc.length)}/${fisc.length}`);
+    }
+    let ins=0,upd=0;
+    for(let i=0;i<payload.length;i+=200){
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:payload.slice(i,i+200)})});
+      const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando autos… ${Math.min(i+200,payload.length)}/${payload.length}`);
+    }
+    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil:fora,lidas};
+  }
+
+  // ── UI (modal próprio, injetado) ──
+  function _ui(){
+    if(document.getElementById('gsync-ov')) return;
+    const css=document.createElement('style');
+    css.textContent='#gsync-ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100000;display:none;align-items:center;justify-content:center}#gsync-ov.on{display:flex}#gsync-bx{background:var(--bg-card,#1e1e1e);border:1px solid var(--border,#333);border-radius:14px;max-width:440px;width:92vw;padding:20px;color:var(--text-white,#eee);font:14px system-ui,Arial}#gsync-bx h3{margin:0 0 6px;color:var(--gold,#c9a84a);font-size:17px}#gsync-bx .sub{font-size:12.5px;color:var(--text-muted,#aaa);margin-bottom:12px}#gsync-bx label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gold,#c9a84a);font-weight:700;margin:10px 0 5px}#gsync-bx input{width:100%;box-sizing:border-box;background:var(--bg-input,#161616);border:1px solid var(--border-mid,#3a3a3a);border-radius:7px;padding:9px 11px;color:var(--text-white,#eee);font-size:14px}#gsync-bx .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}#gsync-bx button{padding:9px 15px;border-radius:8px;border:1px solid var(--border-mid,#3a3a3a);background:var(--bg-input,#161616);color:var(--text-white,#eee);cursor:pointer;font-size:13px}#gsync-bx button.gold{background:var(--gold,#c9a84a);color:#1a1a1a;border-color:var(--gold,#c9a84a);font-weight:700}#gsync-msg{font-size:13px;line-height:1.5;white-space:pre-line;margin-top:6px}#gsync-bar{height:8px;background:var(--bg-input,#161616);border-radius:6px;overflow:hidden;margin-top:12px;display:none}#gsync-bar>i{display:block;height:100%;width:30%;background:var(--gold,#c9a84a);animation:gsyncind 1.1s linear infinite}@keyframes gsyncind{0%{margin-left:-30%}100%{margin-left:100%}}';
+    document.head.appendChild(css);
+    const ov=document.createElement('div'); ov.id='gsync-ov'; ov.innerHTML='<div id="gsync-bx"></div>';
+    document.body.appendChild(ov);
+  }
+  function _open(html){ _ui(); document.getElementById('gsync-bx').innerHTML=html; document.getElementById('gsync-ov').classList.add('on'); }
+  function _close(){ const o=document.getElementById('gsync-ov'); if(o) o.classList.remove('on'); }
+  function _msg(t){ const m=document.getElementById('gsync-msg'); if(m) m.innerHTML=t; }
+  function _busy(on){ const b=document.getElementById('gsync-bar'); if(b) b.style.display=on?'block':'none'; }
+
+  function _telaProgresso(){
+    _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Atualização automática no servidor — login, geração e importação, sem você abrir o GAIA.</div><div id="gsync-msg">Conectando ao GAIA…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
+    _busy(true);
+  }
+  function _telaCadastro(aviso){
+    _open('<h3>🔐 Cadastrar acesso do GAIA</h3><div class="sub">Sua credencial do portal GAIA (CPF + senha) para a atualização automática por você. A senha vai <b>cifrada</b> para o servidor — o painel nunca a guarda nem exibe.</div>'
+      +(aviso?`<div class="sub" style="color:var(--warn,#ffb74d)">${_e(aviso)}</div>`:'')
+      +'<label>CPF</label><input id="gsync-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">'
+      +'<label>Senha do GAIA</label><input id="gsync-sen" type="password" placeholder="sua senha do portal" autocomplete="off">'
+      +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._salvar()">Salvar e atualizar</button></div>');
+  }
+
+  var _pend=null; // {onOk, de, ate}
+  function _telaPeriodo(opts){
+    _pend=opts||{};
+    var ano=new Date().getFullYear();
+    var hoje=new Date(Date.now()-3*3600*1000).toISOString().slice(0,10);
+    _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Escolha o período dos atos a importar (pela <b>data de abertura do ato</b>). Reimportar é seguro — atualiza o que já existe e traz os novos.</div>'
+      +'<label>De</label><input id="gsync-de" type="date" value="'+ano+'-01-01">'
+      +'<label>Até</label><input id="gsync-ate" type="date" value="'+hoje+'">'
+      +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._irPeriodo()">Atualizar</button></div>');
+  }
+  function _irPeriodo(){
+    var de=document.getElementById('gsync-de').value, ate=document.getElementById('gsync-ate').value;
+    if(!de||!ate){ _msg('Informe o período.'); return; }
+    if(de>ate){ _msg('A data inicial não pode ser maior que a final.'); return; }
+    _pend.de=de; _pend.ate=ate; _executar(_pend);
+  }
+  async function _salvar(){
+    const cpf=(document.getElementById('gsync-cpf').value||'').trim();
+    const sen=(document.getElementById('gsync-sen').value||'');
+    if(cpf.replace(/\D/g,'').length!==11){ _msg('Informe um CPF válido.'); return; }
+    if(sen.length<3){ _msg('Informe a senha.'); return; }
+    _msg('Validando no GAIA e salvando…');
+    const { http, j } = await _post('salvar_cred', { cpf, senha: sen });
+    if(http!==200 || j.ok===false){ _msg('❌ '+(j.erro||('Erro '+http))); return; }
+    _telaProgresso(); _executar(_pend);
+  }
+
+  async function _executar(opts){
+    _pend=opts||{}; _telaProgresso();
+    try{
+      _msg('Gerando o Relatório Unificado da 3ª Cia no GAIA…');
+      let r=await _post('sincronizar', {de:_pend.de, ate:_pend.ate});
+      if(r.http===428 || (r.j&&r.j.precisaCadastrar)){ _busy(false); _telaCadastro('Cadastre seu acesso do GAIA para continuar.'); return; }
+      if(r.http!==200 || r.j.ok===false){ _busy(false); _msg('❌ '+(r.j.erro||('Erro '+r.http))); return; }
+      // ainda gerando? faz poll chamando 'baixar' com o ticket
+      let tentativas=0; const ticket=r.j.ticket;
+      while(r.j.pronto===false && tentativas<40){
+        tentativas++; _msg(`Gerando no GAIA… (${r.j.status||'processando'})`);
+        await new Promise(s=>setTimeout(s,4000));
+        r=await _post('baixar', { ticket });
+        if(r.http!==200 || r.j.ok===false){ _busy(false); _msg('❌ '+(r.j.erro||('Erro '+r.http))); return; }
+      }
+      if(!r.j.xlsxBase64){ _busy(false); _msg('❌ O relatório não ficou pronto a tempo. Tente de novo em instantes.'); return; }
+      _msg('Relatório recebido. Importando…');
+      const bin=atob(r.j.xlsxBase64); const buf=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
+      const res=await _importarXlsx(buf.buffer, _msg);
+      _busy(false);
+      _msg(`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`);
+      try{ if(_pend&&_pend.onOk) _pend.onOk(res); }catch(e){}
+    }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
+  }
+
+  window.GaiaSync = {
+    atualizar: function(opts){ _telaPeriodo(opts||{}); },
+    cadastrar: function(opts){ _pend=opts||{}; _telaCadastro(); },
+    importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos
+    _salvar, _irPeriodo, _close
+  };
+})();

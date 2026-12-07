@@ -28,6 +28,7 @@
     if (p === 'inicio.html') return 'meudia';
     const mHub = p.match(/^hub-(p[1-5])\.html$/);
     if (mHub) return mHub[1];
+    if (p === 'hub-srai.html' || p === 'srai.html' || p === 'gaia-fiscalizacao.html') return 'srai';
     if (p === 'agenda.html'){
       const s = new URLSearchParams(location.search).get('secao');
       if (/^p[1-5]$/.test(s||'')) return s;
@@ -85,6 +86,7 @@
       {ic:'🛡️', t:'Operações POE', h:'painel.html?tab=operacoes'},
       {ic:'🌿', t:'Operações GDO Rural', h:'painel.html?tab=gdo-rural'},
       {ic:'📊', t:'Produtividade', h:'produtividade.html'},
+      {ic:'🌳', t:'GAIA · Atos de Fiscalização', h:'gaia-fiscalizacao-geral.html'},
       {ic:'🔴', t:'Análise Criminal', h:'analise-criminal.html'},
       {ic:'📑', t:'Relatório Consolidado GDO', h:'relatorio-gdo.html'},
       {ic:'🤝', t:'Visitas Tranquilizadoras', h:'analise-criminal.html?sub=visitas'},
@@ -115,6 +117,10 @@
       {ic:'📣', t:'Divulgação de Operações', soon:true},
       {ic:'📰', t:'Notícias e Releases', soon:true},
       {ic:'📱', t:'Redes e Clipping', soon:true},
+    ],
+    srai: [
+      {ic:'🧾', t:'Controle de Autos de Infração', h:'srai.html'},
+      {ic:'📊', t:'GAIA · Fiscalização (dashboard)', h:'gaia-fiscalizacao.html'},
     ],
     go: [
       {ic:'🎯', t:'Supervisão e Controle', h:'supervisao-controle.html'},
@@ -149,8 +155,13 @@
     const podeReqJud = nivel === 'admin_geral'
       || /aux\s*p?\s*1/.test(funcao)
       || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
+    // Seção SRAI (Controle de Autos de Infração): função contém "SRAI",
+    // Admin Geral ou CMT da Cia. Espelha _srai_pode() do banco.
+    const podeSrai = nivel === 'admin_geral'
+      || /srai/.test(funcao)
+      || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
     // Um item com req:'x' só aparece quando canReq['x'] for verdadeiro.
-    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud };
+    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud, srai: podeSrai };
     const on = k => ativo===k ? ' active' : '';
 
     // Ícone pode ser um EMOJI ou um CAMINHO DE IMAGEM (ex.: assets/drone.png).
@@ -191,6 +202,7 @@
       ${showSec('p2') ? tab('p2','hub-p2.html','<span class="hubdot hub-p2"></span> INTELIGÊNCIA') : ''}
       ${showSec('p3') ? tab('p3','hub-p3.html','<span class="hubdot hub-p3"></span> EMPREGO OPERACIONAL') : ''}
       ${showSec('p4') ? tab('p4','hub-p4.html','<span class="hubdot hub-p4"></span> APOIO LOGÍSTICO') : ''}
+      ${(!ehColab && podeSrai) ? tab('srai','hub-srai.html','<span class="hubdot hub-srai"></span> RECURSOS DE AUTO DE INFRAÇÃO') : ''}
       ${showSec('p5') ? tab('p5','hub-p5.html','<span class="hubdot hub-p5"></span> COMUNICAÇÃO ORGANIZACIONAL') : ''}
       ${podeGO ? tab('go','hub-go.html','🎛️ GESTÃO OPERACIONAL') : ''}
       <div class="topnav-item" id="admTopnavItem" style="display:${isAdmin?'':'none'};">

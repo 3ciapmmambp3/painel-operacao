@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<script>
+(function(){ var s; try{ s=localStorage.getItem('poe_theme'); }catch(e){} if(!s) s='dark'; document.documentElement.setAttribute('data-theme', s); })();
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SRAI · Controle de Autos de Infração — 3ª Cia PM MAmb</title>
+<link rel="stylesheet" href="styles/global.css">
+<script src="auth.js"></script>
+<script src="topnav.js" data-ativo="srai"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  body{padding-bottom:50px}
+  .wrap{max-width:1280px;margin:20px auto 0;padding:0 18px}
+  .pagehead{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:14px;gap:16px;flex-wrap:wrap}
+  .pagehead h2{font-size:20px;font-weight:700}
+  .scope{font-size:12px;color:var(--text-muted);margin-top:5px;display:flex;align-items:center;gap:7px}
+  .scope b{color:var(--gold);font-weight:600}
+  .ph-actions{display:flex;gap:9px;flex-wrap:wrap}
+
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:16px}
+  @media(max-width:560px){.kpis{grid-template-columns:1fr}}
+  .kpi{background:var(--bg-card);border:1px solid var(--border);border-radius:11px;padding:13px 15px;position:relative;overflow:hidden;cursor:pointer;transition:border-color .15s}
+  .kpi:hover{border-color:var(--gold)}
+  .kpi.on{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+  .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gold)}
+  .kpi.warn::before{background:#ffb74d} .kpi.ok::before{background:var(--success)}
+  .kpi .lbl{font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--text-muted);font-weight:700}
+  .kpi .val{font-size:26px;font-weight:800;margin-top:5px;line-height:1;font-variant-numeric:tabular-nums}
+
+  .controls{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:11px 14px}
+  .controls .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gold);font-weight:700}
+  .controls select,.controls input{background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 11px;color:var(--text-white);font-size:12.5px;outline:none}
+  .controls select:focus,.controls input:focus{border-color:var(--gold)}
+  .controls .sp{flex:1}
+  #f-busca{min-width:210px}
+
+  .tblwrap{background:var(--bg-card);border:1px solid var(--border);border-radius:11px;overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  thead th{background:var(--bg-input);color:var(--gold);font-size:10px;text-transform:uppercase;letter-spacing:.3px;font-weight:700;text-align:left;padding:8px 9px;white-space:nowrap}
+  tbody td{padding:8px 9px;border-top:1px solid var(--border);vertical-align:middle}
+  tbody tr:hover{background:var(--gold-bg)}
+  .mono{font-variant-numeric:tabular-nums}
+  .mil{color:var(--text-muted);font-size:11.5px;line-height:1.4}
+  .st{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:20px;white-space:nowrap}
+  .st.pend{background:rgba(255,183,77,.14);color:#ffb74d;border:1px solid rgba(255,183,77,.4)}
+  .st.conc{background:rgba(102,187,106,.14);color:var(--success);border:1px solid rgba(102,187,106,.4)}
+  .st.conc.notif{background:rgba(102,187,106,.22)}
+  .empty{color:var(--text-hint);font-size:13px;padding:32px 10px;text-align:center}
+  .loading{padding:40px 20px;text-align:center;color:var(--text-muted);font-size:13.5px}
+  .loading.err{color:var(--danger)}
+
+  .pager{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px 0}
+  .pager button{background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-white);padding:6px 12px;border-radius:7px;cursor:pointer;font-size:12px}
+  .pager button:disabled{opacity:.4;cursor:default}
+  .pager .pg{font-size:12px;color:var(--text-muted)}
+
+  /* drawer */
+  .ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:none}
+  .ov.open{display:block}
+  .drw{position:fixed;top:0;right:0;bottom:0;width:min(560px,96vw);background:var(--bg-page);border-left:1px solid var(--border);z-index:9999;transform:translateX(100%);transition:transform .22s;display:flex;flex-direction:column}
+  .drw.open{transform:none}
+  .drw-hd{padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+  .drw-hd h3{font-size:16px;font-weight:700;color:var(--gold)}
+  .drw-hd .x{background:none;border:none;color:var(--text-muted);font-size:22px;cursor:pointer;line-height:1}
+  .drw-bd{padding:18px 20px;overflow:auto;flex:1}
+  .orig{background:var(--bg-card);border:1px solid var(--border);border-radius:9px;padding:12px 14px;margin-bottom:16px;font-size:12.5px;line-height:1.6}
+  .orig b{color:var(--gold)}
+  .fld{margin-bottom:14px}
+  .fld label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gold);font-weight:700;margin-bottom:6px}
+  .fld input,.fld select,.fld textarea{width:100%;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:9px 11px;color:var(--text-white);font-size:13px;outline:none;box-sizing:border-box}
+  .fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--gold)}
+  .fld textarea{min-height:64px;resize:vertical}
+  .frow{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:480px){.frow{grid-template-columns:1fr}}
+  .hint{font-size:11px;color:var(--text-hint);margin-top:5px;line-height:1.4}
+  .drw-ft{padding:14px 20px;border-top:1px solid var(--border);display:flex;gap:10px;justify-content:flex-end;background:var(--bg-card)}
+  .escopo-chips{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .chipsc{background:var(--bg-input);border:1px solid var(--border-mid);color:var(--text-muted);padding:6px 12px;border-radius:20px;cursor:pointer;font-size:12px}
+  .chipsc:hover{border-color:var(--gold)}
+  .chipsc.on{background:var(--gold);color:#1a1a1a;border-color:var(--gold);font-weight:700}
+  .chipsc b{font-weight:800}
+  .notice{font-size:11.5px;color:var(--text-muted);background:var(--gold-bg);border:1px solid var(--gold-border);border-radius:8px;padding:9px 12px;margin-bottom:14px;line-height:1.5}
+  .noperm{max-width:520px;margin:60px auto;text-align:center;color:var(--text-muted);font-size:14px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:40px 28px}
+
+  /* toast */
+  .msel{position:relative;display:inline-block}
+  .msel>summary{list-style:none;cursor:pointer;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 11px;color:var(--text-white);font-size:12.5px;min-width:86px}
+  .msel>summary::-webkit-details-marker{display:none}
+  .msel[open]>summary{border-color:var(--gold)}
+  .msel-pop{position:absolute;z-index:40;top:calc(100% + 4px);left:0;background:var(--bg-card);border:1px solid var(--border-mid);border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);display:grid;grid-template-columns:1fr 1fr;gap:1px}
+  .msel-pop label{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 7px;border-radius:5px;cursor:pointer;white-space:nowrap;color:var(--text-white)}
+  .msel-pop label:hover{background:var(--gold-bg)}
+  #toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:var(--bg-card);border:1px solid var(--gold-border);border-left:3px solid var(--gold);color:var(--text-white);padding:12px 18px;border-radius:10px;font-size:13px;z-index:10001;opacity:0;transition:all .25s;pointer-events:none;max-width:90vw}
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  #toast.err{border-left-color:var(--danger);border-color:var(--danger)}
+</style>
+<script src="pwa.js" defer></script>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="header-shields"><img src="assets/escudo-cpe.png" alt="CPE" onerror="this.style.display='none'"><img src="assets/escudo-pmmg.png" alt="PMMG" onerror="this.style.display='none'"><img src="assets/brasao-bpmmamb.png" alt="BPM MAMB" onerror="this.style.display='none'"></div><div class="header-div"></div>
+    <div class="header-title"><div class="header-kicker">CPE · BPM MAmb · 3ª Cia PM MAmb</div><h1>SRAI — RECURSOS DE AUTO DE INFRAÇÃO</h1><p>Seção de Recursos de Auto de Infração · Controle de Autos de Infração</p></div>
+  </div>
+  <div class="header-right"><span class="last-update" id="who"></span></div>
+</header>
+
+<div class="wrap" id="app" style="display:none">
+  <div class="pagehead">
+    <div>
+      <h2>🧾 Autos de Infração</h2>
+      <div class="scope"><span id="scope-txt">Carregando…</span></div>
+    </div>
+    <div class="ph-actions">
+      <button class="btn-outline btn-sm" data-gest onclick="sincronizar()" id="btn-sync" title="Trazer os autos dos relatórios de serviço já existentes">🔄 Sincronizar</button>
+      <button class="btn-outline btn-sm" onclick="exportarExcel()" title="Baixar a lista em Excel">⬇️ Excel</button>
+      <button class="btn-outline btn-sm" data-gest onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
+      <button class="btn-gold btn-sm" data-gaia onclick="GaiaSync.atualizar({onOk:()=>recarregarGaia()})" title="1 clique: atualiza do GAIA por você (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
+      <button class="btn-outline btn-sm" data-gaia onclick="abrirGaiaUpd()" title="Alternativas: atalho do navegador ou planilha" style="font-size:11px">🔖 Alternativas</button>
+      <button class="btn-outline btn-sm" onclick="carregar()">↻ Atualizar</button>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi" id="kpi-todos" onclick="setStatus('')"><div class="lbl">Total</div><div class="val" id="k-total">—</div></div>
+    <div class="kpi warn" id="kpi-pend" onclick="setStatus('pendente')"><div class="lbl">⏳ Pendentes (SRAI)</div><div class="val" id="k-pend">—</div></div>
+    <div class="kpi ok" id="kpi-conc" onclick="setStatus('concluido')"><div class="lbl">✅ Concluídos</div><div class="val" id="k-conc">—</div></div>
+  </div>
+
+  <div class="escopo-chips" id="escopo-chips"></div>
+
+  <div class="controls">
+    <span class="lbl">Buscar</span>
+    <input id="f-busca" placeholder="Nº do auto, REDS ou ato…" oninput="debFiltro()">
+    <span class="lbl">Grupamento</span>
+    <select id="f-grup" onchange="carregar()"><option value="">Todos</option></select>
+    <span class="lbl">Situação</span>
+    <select id="f-sit" onchange="aplicarFiltroLocal()">
+      <option value="">Todas</option>
+      <option>Aguardando Cientificação</option>
+      <option>Cientificado</option>
+      <option>Defesa Tempestiva</option>
+      <option>PECMA</option>
+      <option>Advertência Regularizada</option>
+      <option>Cancelado</option>
+    </select>
+    <span class="lbl">Tipo de Cientificação</span>
+    <select id="f-tipo" onchange="aplicarFiltroLocal()">
+      <option value="">Todos</option>
+      <option>Cientificação imediata</option>
+      <option>Cientificação eletrônica com adesão prévia</option>
+      <option>Cientificação eletrônica sem adesão prévia</option>
+      <option>Cientificação por termo de ofício</option>
+    </select>
+    <span class="lbl">Mês</span>
+    <details class="msel" id="f-mes-wrap"><summary id="f-mes-sum">Todos</summary><div class="msel-pop" id="f-mes-pop"></div></details>
+    <span class="lbl">Ano</span>
+    <select id="f-ano" onchange="carregar()"><option value="">Todos</option></select>
+    <span class="lbl">De</span>
+    <input id="f-di" type="date" onchange="aplicarFiltroLocal()" style="width:148px">
+    <span class="lbl">Até</span>
+    <input id="f-df" type="date" onchange="aplicarFiltroLocal()" style="width:148px">
+    <span class="sp"></span>
+  </div>
+
+  <div class="tblwrap">
+    <div id="lista"><div class="loading">Carregando…</div></div>
+  </div>
+  <div class="pager" id="pager" style="display:none">
+    <button onclick="pgPrev()" id="pg-prev">← Anterior</button>
+    <span class="pg" id="pg-info"></span>
+    <button onclick="pgNext()" id="pg-next">Próxima →</button>
+  </div>
+</div>
+
+<div class="noperm" id="noperm" style="display:none">
+  <div style="font-size:34px;margin-bottom:10px">🔒</div>
+  Esta seção é exclusiva do <b>SRAI</b> (Seção de Recursos de Auto de Infração).<br>
+  Se você deveria ter acesso, peça ao administrador para definir sua função como <b>SRAI</b> em Admin › Usuários.
+  <div style="margin-top:18px"><a class="btn-gold btn-sm" href="inicio.html">Voltar ao Meu Dia</a></div>
+</div>
+
+<!-- Drawer de preenchimento -->
+<div class="ov" id="ov" onclick="fecharDrw()"></div>
+<div class="drw" id="drw">
+  <div class="drw-hd">
+    <h3 id="drw-tit">Preencher</h3>
+    <button class="x" onclick="fecharDrw()">×</button>
+  </div>
+  <div class="drw-bd">
+    <div class="orig" id="drw-orig"></div>
+    <div class="notice">Ao completar <b>Data da Postagem</b> e <b>Data da Cientificação</b>, os militares do relatório de origem recebem automaticamente um aviso no Meu Dia para concluir os atos no GAIA — com o <b>arquivo de postagem</b> anexado aqui, se houver. O aviso é enviado <b>uma única vez</b>.</div>
+
+    <div class="fld">
+      <label>Situação do Processo</label>
+      <select id="e-situacao">
+        <option value="">Selecione…</option>
+        <option>Aguardando Cientificação</option>
+        <option>Cientificado</option>
+        <option>Defesa Tempestiva</option>
+        <option>PECMA</option>
+        <option>Advertência Regularizada</option>
+        <option>Cancelado</option>
+      </select>
+      <div class="hint">Acompanhamento do SRAI — atualize conforme o andamento.</div>
+    </div>
+
+    <div class="hint" style="margin:-6px 0 12px">Os campos abaixo vieram do relatório de serviço — o SRAI pode <b>acrescentar ou corrigir</b>.</div>
+    <div class="fld">
+      <label>Tipo de Cientificação</label>
+      <select id="e-tipo">
+        <option value="">Selecione…</option>
+        <option>Cientificação imediata</option>
+        <option>Cientificação eletrônica com adesão prévia</option>
+        <option>Cientificação eletrônica sem adesão prévia</option>
+        <option>Cientificação por termo de ofício</option>
+      </select>
+    </div>
+    <div class="frow">
+      <div class="fld">
+        <label>Penalidade de Advertência?</label>
+        <select id="e-pen"><option value="">—</option><option>Sim</option><option>Não</option></select>
+      </div>
+      <div class="fld">
+        <label>Houve bens apreendidos?</label>
+        <select id="e-bens" onchange="onBens()"><option value="">—</option><option>Sim</option><option>Não</option></select>
+      </div>
+    </div>
+    <div class="fld" id="fld-bensdesc" style="display:none">
+      <label>Quais bens apreendidos?</label>
+      <textarea id="e-bensdesc" placeholder="Descrição dos bens apreendidos…"></textarea>
+    </div>
+
+    <div class="fld">
+      <label>Código de Postagem</label>
+      <input id="e-codigo" placeholder="Ex.: YO123456789BR">
+      <div class="hint">Código de rastreio dos Correios (quando a cientificação é posterior).</div>
+    </div>
+    <div class="frow">
+      <div class="fld">
+        <label>Data da Postagem</label>
+        <input type="date" id="e-dpost">
+      </div>
+      <div class="fld">
+        <label>Data da Cientificação</label>
+        <input type="date" id="e-dcien">
+      </div>
+    </div>
+    <div class="fld">
+      <label>Nº do Ato de Fiscalização (pendente no GAIA)</label>
+      <input id="e-ato" placeholder="Ex.: 4.2.2.3.7...">
+    </div>
+    <div class="fld">
+      <label>Data de envio do AI ao Ministério Público <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(opcional)</span></label>
+      <input type="date" id="e-dmp">
+    </div>
+    <div class="fld">
+      <label>Arquivo de postagem / cientificação <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(PDF ou imagem)</span></label>
+      <div id="anexo-atual" style="margin-bottom:7px"></div>
+      <input type="file" id="e-anexo" accept=".pdf,image/*,.png,.jpg,.jpeg" onchange="onAnexoSel()">
+      <div class="hint">O militar baixa este arquivo pelo aviso do Meu Dia para anexar no GAIA/ecossistemas. Fica no Storage (não ocupa o banco).</div>
+      <div class="hint" id="anexo-status"></div>
+    </div>
+    <div class="fld">
+      <label>Observações <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(opcional)</span></label>
+      <textarea id="e-obs" placeholder="Anotações do SRAI…"></textarea>
+    </div>
+    <div class="hint" id="drw-hist"></div>
+  </div>
+  <div class="drw-ft">
+    <button class="btn-outline btn-sm" onclick="fecharDrw()">Cancelar</button>
+    <button class="btn-gold btn-sm" onclick="salvar()" id="btn-salvar">Salvar</button>
+  </div>
+</div>
+
+<!-- Modal de importação da planilha -->
+<div class="ov" id="ov-imp" onclick="fecharImport()"></div>
+<div class="drw" id="drw-imp">
+  <div class="drw-hd"><h3>⬆️ Importar planilha do Google</h3><button class="x" onclick="fecharImport()">×</button></div>
+  <div class="drw-bd">
+    <div class="notice">Baixe a planilha do Google como <b>.xlsx</b> (ou .csv) e selecione aqui. O histórico entra como registros avulsos (sem relatório de origem) e <b>não dispara notificação</b>. Reimportar é seguro — atualiza por Nº do Auto.</div>
+    <div class="fld"><label>Arquivo (.xlsx / .csv)</label><input type="file" id="imp-file" accept=".xlsx,.xls,.csv" onchange="onImpFile()"></div>
+    <div class="hint">Colunas reconhecidas pela sua planilha: Nº PM · Posto/Nome de Guerra · Grupamento · Nº do Auto de Infração · Data do Auto · Nº do REDS · Tipo de Cientificação · Código de Postagem · Data da Postagem · Data da Cientificação · Data Envio AI ao MP.</div>
+    <div id="imp-preview" style="margin-top:12px"></div>
+  </div>
+  <div class="drw-ft">
+    <button class="btn-outline btn-sm" onclick="fecharImport()">Cancelar</button>
+    <button class="btn-gold btn-sm" id="btn-imp" onclick="confirmarImport()" disabled>Importar</button>
+  </div>
+</div>
+
+<div class="ov" id="ov-gaia" onclick="fecharGaiaUpd()"></div>
+<div class="drw" id="drw-gaia">
+  <div class="drw-hd"><h3>🔄 Atualizar dados do GAIA</h3><button class="x" onclick="fecharGaiaUpd()">×</button></div>
+  <div class="drw-bd">
+    <div class="notice">Os dados <b>oficiais</b> do GAIA (autuado, CPF, bens apreendidos e situação do auto) alimentam esta tela como <b>referência</b> — sem alterar o que foi preenchido no relatório de serviço. Qualquer militar do SRAI pode atualizar; a gravação é por <b>Nº do Auto</b>, então não duplica.</div>
+
+    <div style="margin-top:14px"><b style="color:var(--gold-light)">Opção 1 — 🔄 Atalho do GAIA (1 clique)</b>
+      <ol style="font-size:12.5px;line-height:1.8;color:var(--text-muted);padding-left:18px;margin:8px 0">
+        <li><b>Instalar (só 1 vez):</b> mostre os favoritos (<b>Ctrl+Shift+B</b>) e <b>arraste</b> este botão pra lá:
+          <div style="margin:8px 0 2px"><a id="gaia-bm" href="#" class="btn-gold btn-sm" style="text-decoration:none;display:inline-block" onclick="return false" draggable="true">🔄 GAIA → Painel</a> <span id="gaia-bm-st" style="font-size:11px;color:var(--text-hint)"></span></div>
+        </li>
+        <li>No <b>GAIA</b>, gere o <b>Relatório Unificado</b> da 3ª Cia e espere <b>Concluir</b>.</li>
+        <li>Logado no painel, clique no favorito <b>🔄 GAIA → Painel</b> na aba do GAIA.</li>
+      </ol>
+    </div>
+
+    <div style="margin-top:10px"><b style="color:var(--gold-light)">Opção 2 — ⬆️ Planilha (.xlsx)</b>
+      <div style="font-size:12.5px;color:var(--text-muted);margin:6px 0">Exporte o Relatório Unificado do GAIA e suba na página do dashboard:
+        <a href="gaia-fiscalizacao.html" target="_blank" rel="noopener" style="color:var(--gold-light)">Abrir GAIA · Fiscalização ↗</a></div>
+    </div>
+
+    <div class="hint" style="margin-top:12px">Depois de atualizar (atalho ou planilha), clique abaixo para recarregar esta lista com os dados novos.</div>
+  </div>
+  <div class="drw-ft">
+    <button class="btn-outline btn-sm" onclick="fecharGaiaUpd()">Fechar</button>
+    <button class="btn-gold btn-sm" onclick="recarregarGaia(this)">↻ Recarregar com dados do GAIA</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="gaia-sync-client.js"></script>
+<script>
+const sessao = sessaoLer();
+if(!sessao){ sessionStorage.setItem('painel_next','srai.html'); location.href='index.html'; }
+
+const H = { apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' };
+const STORAGE_URL=`${SB_AUTH_URL}/storage/v1`, BUCKET_ANEXOS='anexos', SIGN_TTL=315360000; // ~10 anos
+const _e = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const _dBR = iso => { if(!iso) return '—'; const s=String(iso).slice(0,10); const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; };
+
+// Permissão (espelha _srai_pode do banco; o banco é a trava real)
+function podeSrai(s){
+  const f=(s&&s.funcao||'').toLowerCase();
+  return s && (s.nivel_acesso==='admin_geral' || /srai/.test(f) || (/(cmt|comandante)/.test(f) && /\bcia\b/.test(f)));
+}
+
+let DADOS=[], PAGINA=1, F_STATUS='', F_SIT='', F_TIPO='', _debT=null;
+let IS_GESTOR=false, F_ESCOPO='', _escopoInit=false;
+const POR_PAG=15;
+// quem pode ATUALIZAR do GAIA (SRAI / Cmt Cia / Admin / Aux P3). Ver = todos.
+function podeAtualizarGaia(s){ if(!s) return false; const f=(s.funcao||'').toLowerCase(); return s.nivel_acesso==='admin_geral' || /srai/.test(f) || (/(cmt|comandante)/.test(f) && /\bcia\b/.test(f)) || /\bp3\b/.test(f); }
+function aplicarPermissoes(){
+  document.querySelectorAll('[data-gest]').forEach(el=>{ el.style.display = IS_GESTOR?'':'none'; });
+  document.querySelectorAll('[data-gaia]').forEach(el=>{ el.style.display = podeAtualizarGaia(sessao)?'':'none'; });
+  const sc=document.getElementById('scope-txt'); if(sc) sc.innerHTML = IS_GESTOR ? 'Visão da Companhia — <b>todos os grupamentos</b>' : 'Você vê <b>os seus autos e os da sua equipe</b> (somente leitura).';
+}
+function setEscopo(e){ F_ESCOPO=e; PAGINA=1; montarChips(); atualizarKpis(); render(); }
+function montarChips(){
+  const el=document.getElementById('escopo-chips'); if(!el) return;
+  const nMin=DADOS.filter(d=>d.eh_minha).length, nEq=DADOS.filter(d=>d.eh_equipe).length;
+  const nME=DADOS.filter(d=>d.eh_minha||d.eh_equipe).length, nTot=DADOS.length;
+  const chip=(e,lab,n)=>`<button class="chipsc${F_ESCOPO===e?' on':''}" onclick="setEscopo('${e}')">${lab} <b>${n}</b></button>`;
+  let html=chip('minhas_equipe','Minhas + equipe',nME)+chip('minhas','Só as minhas',nMin)+chip('equipe','Da equipe',nEq);
+  if(IS_GESTOR) html+=chip('todas','Todas (gestão)',nTot);
+  el.innerHTML=html;
+}
+
+// ── Referências do GAIA/efetivo (p/ autuado, CPF, bens e situação oficiais + posto) ──
+let EFETIVO=[], GAIA_ATOS=[], GAIA_BY_AI=new Map(), RATES={}, _refsFeito=false;
+function _fmtRS(v){ return 'R$ '+(+v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function _rsG(g){ const m=String(g&&g.data_abertura||'').match(/(\d{4})/); const t=m?(+RATES[+m[1]]||0):0; return t?(+g.valor_multa_simples_ufemg||0)*t:0; }
+function _norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z\s]/g,' ').replace(/\s+/g,' ').trim(); }
+function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
+async function carregarRefs(force){
+  if(_refsFeito && !force) return;
+  try{
+    const [re,rg,ru]=await Promise.all([
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/efetivo_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_incluir_inativos:true})}),
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}),
+      fetch(`${SB_AUTH_URL}/rest/v1/rpc/ufemg_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})})
+    ]);
+    const je=await re.json(); EFETIVO=Array.isArray(je)?je:[];
+    const jg=await rg.json(); GAIA_ATOS=Array.isArray(jg)?jg:[];
+    const ju=await ru.json(); RATES={}; (Array.isArray(ju)?ju:[]).forEach(x=>{ RATES[x.ano]=+x.valor_rs||0; });
+  }catch(e){ /* mantém o que tiver; a tela funciona sem as referências */ }
+  GAIA_BY_AI=new Map();
+  GAIA_ATOS.forEach(a=>{ const k=_digs(a.num_ai); if(k) GAIA_BY_AI.set(k,a); });
+  _refsFeito=true;
+}
+// ato oficial do GAIA correspondente ao registro da SRAI (cruza pelo nº do auto)
+function _gaia(d){ const k=_digs(d&&d.numero_auto); return k?(GAIA_BY_AI.get(k)||null):null; }
+// posto/graduação do militar, casando o nome com o efetivo
+function _postoDe(nome){
+  if(!nome) return ''; const alvo=_norm(nome); const gt=new Set(_toks(nome)); if(!gt.size) return '';
+  let best=null,bn=0;
+  for(const m of EFETIVO){ const mt=_toks(m.nome_completo||m.nome_guerra||''); if(!mt.length) continue; let sh=0; for(const t of mt) if(gt.has(t)) sh++; const ex=_norm(m.nome_completo||'')===alvo||_norm(m.nome_guerra||'')===alvo; if((ex||sh>=2)&&sh>bn){ best=m; bn=sh; } }
+  return best ? (best.posto_graduacao||'') : '';
+}
+// tem bem apreendido de verdade no auto do GAIA?
+function _gaiaTemBem(g){ const v=g?String(g.bem_apreendido||'').trim():''; return !!v && !/^(n[ãa]o|nenhum|sem|0|-)$/i.test(v); }
+
+function toast(msg,err){ const t=document.getElementById('toast'); t.textContent=msg; t.className=err?'err show':'show'; setTimeout(()=>t.className=err?'err':'',3200); }
+
+function boot(){
+  document.getElementById('app').style.display='';  // todos os militares veem (leitura); gestor edita
+  // Sincronizar só p/ admin_geral ou SRAI com nível admin; demais SRAI também podem (RPC valida)
+  // Ano / grupamento
+  const selAno=document.getElementById('f-ano'); const ehAgora=new Date().getFullYear();
+  for(let a=ehAgora;a>=2024;a--){ selAno.insertAdjacentHTML('beforeend',`<option value="${a}">${a}</option>`); }
+  const MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  const pop=document.getElementById('f-mes-pop');
+  pop.innerHTML=MES.map((m,i)=>`<label><input type="checkbox" value="${i+1}" onchange="onMesChange()">${m}</label>`).join('');
+  const selG=document.getElementById('f-grup');
+  (typeof GRUPAMENTOS_PADRAO!=='undefined'?GRUPAMENTOS_PADRAO:[]).filter(g=>g!=='ADM').forEach(g=>{
+    selG.insertAdjacentHTML('beforeend',`<option value="${_e(g)}">${_e(grupLabelCurto(g))}</option>`);
+  });
+  document.getElementById('scope-txt').innerHTML = 'Visão da Companhia — <b>todos os grupamentos</b>';
+  carregar();
+}
+
+function debFiltro(){ clearTimeout(_debT); _debT=setTimeout(aplicarFiltroLocal,300); }
+function onMesChange(){ atualizarResumoMes(); aplicarFiltroLocal(); }
+function mesesSelecionados(){ return Array.from(document.querySelectorAll('#f-mes-pop input:checked')).map(c=>+c.value); }
+function atualizarResumoMes(){ const n=mesesSelecionados().length; document.getElementById('f-mes-sum').textContent = n===0?'Todos':(n===1?['','Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][mesesSelecionados()[0]]:n+' meses'); }
+function _digs(s){ return String(s==null?'':s).replace(/\D/g,''); }
+
+function setStatus(st){
+  F_STATUS=st; PAGINA=1;
+  document.getElementById('kpi-todos').classList.toggle('on', st==='');
+  document.getElementById('kpi-pend').classList.toggle('on', st==='pendente');
+  document.getElementById('kpi-conc').classList.toggle('on', st==='concluido');
+  render();
+}
+
+async function carregar(){
+  document.getElementById('lista').innerHTML='<div class="loading">Carregando…</div>';
+  document.getElementById('pager').style.display='none';
+  // Grupamento e Ano narrowam no servidor; o resto (mês, situação, tipo, busca,
+  // intervalo de datas) é filtrado no cliente — KPIs recalculados aqui.
+  const filtros={
+    status:'',
+    grupamento:document.getElementById('f-grup').value||'',
+    ano:document.getElementById('f-ano').value||'',
+    mes:'', busca:''
+  };
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_filtros:filtros})});
+    const j=await r.json();
+    if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+    DADOS = j.rows||[];
+    IS_GESTOR = (j.gestor!==false);
+    if(!_escopoInit){ F_ESCOPO = IS_GESTOR?'todas':'minhas_equipe'; _escopoInit=true; aplicarPermissoes(); }
+    montarChips();
+    await carregarRefs();
+    PAGINA=1; atualizarKpis(); render();
+  }catch(e){
+    document.getElementById('lista').innerHTML=`<div class="loading err">Erro ao carregar: ${_e(e.message)}</div>`;
+  }
+}
+
+// Conjunto base: TODOS os filtros locais MENOS o status (p/ os KPIs refletirem o escopo).
+function baseSet(){
+  const q=document.getElementById('f-busca').value.trim();
+  const qd=_digs(q);
+  const sit=document.getElementById('f-sit').value;
+  const tipo=document.getElementById('f-tipo').value;
+  const meses=mesesSelecionados();
+  const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
+  return DADOS.filter(d=>{
+    if(F_ESCOPO==='minhas' && !d.eh_minha) return false;
+    if(F_ESCOPO==='equipe' && !d.eh_equipe) return false;
+    if(F_ESCOPO==='minhas_equipe' && !(d.eh_minha||d.eh_equipe)) return false;
+    if(sit && d.situacao!==sit) return false;
+    if(tipo && d.tipo_cientificacao!==tipo) return false;
+    const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
+    if(meses.length){ const m=dt?parseInt(dt.slice(5,7),10):0; if(!meses.includes(m)) return false; }
+    if(di && (!dt || dt<di)) return false;
+    if(df && (!dt || dt>df)) return false;
+    if(q){
+      const txt=`${d.numero_auto||''} ${d.numero_reds||''} ${d.numero_ato||''} ${d.comandante||''} ${d.origem_militar||''} ${d.grupamento||''}`.toLowerCase();
+      const dig=_digs(d.numero_auto)+' '+_digs(d.numero_reds)+' '+_digs(d.numero_ato);
+      if(!(txt.includes(q.toLowerCase()) || (qd && dig.includes(qd)))) return false;
+    }
+    return true;
+  });
+}
+function atualizarKpis(){
+  const base=baseSet();
+  document.getElementById('k-total').textContent=base.length;
+  document.getElementById('k-pend').textContent=base.filter(d=>d.status==='pendente').length;
+  document.getElementById('k-conc').textContent=base.filter(d=>d.status==='concluido').length;
+}
+function aplicarFiltroLocal(){ PAGINA=1; atualizarKpis(); render(); }
+function filtrados(){ return baseSet().filter(d=> !F_STATUS || d.status===F_STATUS); }
+
+function render(){
+  const arr=filtrados();
+  if(!arr.length){
+    document.getElementById('lista').innerHTML='<div class="empty">Nenhum auto de infração encontrado com os filtros atuais.<br><span style="font-size:12px">Se os relatórios já existem, clique em <b>Sincronizar</b>.</span></div>';
+    document.getElementById('pager').style.display='none';
+    return;
+  }
+  const totPg=Math.ceil(arr.length/POR_PAG);
+  if(PAGINA>totPg) PAGINA=totPg;
+  const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
+  let html=`<table><thead><tr>
+    <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Comandante</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
+    </tr></thead><tbody>`;
+  pagina.forEach(d=>{
+    const g=_gaia(d);
+    const notif = d.notificado_em ? ' notif' : '';
+    const stHtml = d.status==='concluido'
+      ? `<span class="st conc${notif}">✅ Concluído${d.notificado_em?' · avisado':''}</span>`
+      : `<span class="st pend">⏳ Pendente</span>`;
+    const tipoCell = d.tipo_cientificacao
+      ? `<span style="font-weight:600;color:${/imediata/i.test(d.tipo_cientificacao)?'var(--success)':'#ffb74d'}">${_e(_tipoCurto(d.tipo_cientificacao))}</span>`
+      : '<span style="color:var(--text-hint)">—</span>';
+    const bensCell = d.bens_apreendidos==='Sim'
+      ? `<span style="color:#ffb74d" title="${_e(d.bens_descricao||'')}">Sim${d.bens_descricao?' ⓘ':''}</span>`
+      : (d.bens_apreendidos==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
+    const _temG=_gaiaTemBem(g);
+    const bensG = _temG ? ` <span title="No auto (GAIA): ${_e(g.bem_apreendido)}" style="color:var(--gold-light);cursor:help">⚖️</span>` : '';
+    let bensWarn='';
+    if(g){ if(d.bens_apreendidos==='Sim' && !_temG) bensWarn=' <span title="O relatório indica bens, mas o auto no GAIA não tem bem apreendido" style="color:var(--danger);cursor:help">⚠️</span>';
+      else if(d.bens_apreendidos==='Não' && _temG) bensWarn=' <span title="O GAIA tem bem apreendido, mas o relatório diz Não" style="color:var(--danger);cursor:help">⚠️</span>'; }
+    const autuadoSub = g && (g.fiscalizado||g.doc_fiscalizado)
+      ? `<div style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px" title="Autuado (GAIA): ${_e((g.fiscalizado||'')+(g.doc_fiscalizado?(' · '+g.doc_fiscalizado):''))}">👤 ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` · ${_e(g.doc_fiscalizado)}`:''}</div>`
+      : '';
+    const penCell = d.penalidade_advertencia==='Sim'
+      ? '<span style="color:#ffb74d;font-weight:700">Sim</span>'
+      : (d.penalidade_advertencia==='Não' ? '<span style="color:var(--text-muted)">Não</span>' : '<span style="color:var(--text-hint)">—</span>');
+    const anexoLink = d.anexo_link ? ` <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Baixar arquivo de postagem">📎</a>` : '';
+    const postTip = (d.data_postagem||d.data_cientificacao) ? `Postagem: ${_dBR(d.data_postagem)} · Cientificação: ${_dBR(d.data_cientificacao)}` : '';
+    html+=`<tr style="cursor:pointer" onclick='abrirDrw("${d.id}")'>
+      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div>${autuadoSub}</td>
+      <td class="mono" style="white-space:nowrap">${_dBR(d.data_relatorio||d.data_auto)}</td>
+      <td style="font-size:11.5px">${_e(_grpNome(d.grupamento))}</td>
+      <td style="font-size:11.5px">${_e(_cmt(d))}</td>
+      <td style="font-size:11px" title="${_e(d.tipo_cientificacao||'')}">${tipoCell}</td>
+      <td style="text-align:center;font-size:11.5px">${penCell}</td>
+      <td style="font-size:11.5px">${bensCell}${bensG}${bensWarn}</td>
+      <td>${_sitBadge(d.situacao)}</td>
+      <td title="${_e(postTip)}">${stHtml}</td>
+      <td style="text-align:center;width:40px"><button class="btn-gold btn-sm" title="${IS_GESTOR?(d.status==='concluido'?'Editar':'Preencher'):'Ver'}" onclick='event.stopPropagation();abrirDrw("${d.id}")' style="padding:6px 9px;line-height:1">${IS_GESTOR?'✏️':'👁'}</button></td>
+    </tr>`;
+  });
+  html+='</tbody></table>';
+  document.getElementById('lista').innerHTML=html;
+  document.getElementById('pager').style.display = totPg>1?'flex':'none';
+  document.getElementById('pg-info').textContent=`Página ${PAGINA} de ${totPg} · ${arr.length} auto(s)`;
+  document.getElementById('pg-prev').disabled=PAGINA<=1;
+  document.getElementById('pg-next').disabled=PAGINA>=totPg;
+}
+function pgPrev(){ if(PAGINA>1){PAGINA--;render();} }
+function pgNext(){ PAGINA++; render(); }
+
+function _militaresCurto(d){
+  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' · ':'')+d.origem_militar;   // linha importada (planilha)
+  const parts=[];
+  if(d.comandante) parts.push('Cmt: '+_soNome(d.comandante));
+  if(d.motorista) parts.push('Mot: '+_soNome(d.motorista));
+  const pat=(d.patrulheiros||'').split(/\s*[;,]\s*|\s*\/\s*/).map(_soNome).filter(Boolean);
+  if(pat.length) parts.push('Patr: '+pat.slice(0,2).join(', ')+(pat.length>2?` +${pat.length-2}`:''));
+  return parts.join(' · ');
+}
+// "146.322-3 - 3º Sgt PM - FULANO" → "FULANO"
+function _soNome(s){ if(!s) return ''; const p=String(s).split(' - '); return (p[p.length-1]||s).trim(); }
+// Rótulo curto do Tipo de Cientificação (a lista é longa) — tooltip mostra o completo
+function _tipoCurto(t){
+  if(!t) return '';
+  if(/imediata/i.test(t)) return 'Imediata';
+  if(/eletr.*com\s*ades/i.test(t)) return 'Eletrôn. c/ adesão';
+  if(/eletr.*sem\s*ades/i.test(t)) return 'Eletrôn. s/ adesão';
+  if(/termo\s*de\s*of/i.test(t)) return 'Termo de ofício';
+  return t;
+}
+// Grupamento curto p/ a tabela: "5 GP / 1 PEL" (sem o sufixo da Cia)
+function _grpMini(g){ const s=grupLabelCurto(g||''); return s.replace(/\s*\/\s*3\s*Cia.*$/i,'').trim()||'—'; }
+// Nome do grupamento p/ identificar de imediato: "GOVERNADOR VALADARES (1 GP / 1 PEL)".
+function _grpNome(g){
+  const s=String(g||'').trim(); if(!s) return '—';
+  if(s.toUpperCase()==='ADM') return 'ADM';
+  const gp=(s.match(/(\d+)\s*GP/i)||[])[1], pel=(s.match(/(\d+)\s*PEL/i)||[])[1];
+  const segs=s.split('/').map(x=>x.trim()).filter(Boolean);
+  const muni=[...segs].reverse().find(x=> x && !/\b(gp|pel|cia|mamb|pm)\b/i.test(x) && !/^\d/.test(x));
+  const uni=[gp?gp+' GP':'', pel?pel+' PEL':''].filter(Boolean).join(' / ');
+  if(muni) return muni + (uni?` (${uni})`:'');
+  return _grpMini(s);
+}
+// Comandante da equipe (ou o militar da linha importada)
+function _cmt(d){ const raw=d.comandante||d.origem_militar||''; const n=raw?_soNome(raw):''; if(!n) return '—'; const p=_postoDe(raw); return p?`${p} ${n}`:n; }
+// Badge colorido da Situação do Processo
+function _sitBadge(s){
+  if(!s) return '<span style="color:var(--text-hint)">—</span>';
+  const map={
+    'Aguardando Cientificação':['#ffb74d','rgba(255,183,77,.14)'],
+    'Cientificado':['var(--info)','rgba(66,165,245,.14)'],
+    'Defesa Tempestiva':['#ba68c8','rgba(186,104,200,.14)'],
+    'PECMA':['#4dd0e1','rgba(77,208,225,.14)'],
+    'Advertência Regularizada':['var(--success)','rgba(102,187,106,.14)'],
+    'Cancelado':['var(--danger)','rgba(239,83,80,.14)']
+  };
+  const c=map[s]||['var(--text-muted)','var(--bg-input)'];
+  return `<span style="display:inline-block;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px;color:${c[0]};background:${c[1]};border:1px solid ${c[0]}">${_e(s)}</span>`;
+}
+
+/* ─── Drawer ─── */
+let EDIT_ID=null, ANEXO_NOVO=null;
+function abrirDrw(id){
+  const d=DADOS.find(x=>x.id===id); if(!d) return;
+  EDIT_ID=id;
+  ANEXO_NOVO=null;
+  const g=_gaia(d);
+  document.getElementById('drw-tit').textContent = d.status==='concluido'?'Editar auto de infração':'Preencher auto de infração';
+  document.getElementById('drw-orig').innerHTML =
+    `<div><b>Nº Auto:</b> ${_e(d.numero_auto)} &nbsp;·&nbsp; <b>Data:</b> ${_dBR(d.data_relatorio||d.data_auto)}</div>`+
+    `<div><b>Grupamento:</b> ${_e(d.grupamento||'—')}</div>`+
+    `<div><b>REDS:</b> ${_e(d.numero_reds||'—')}</div>`+
+    `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`+
+    (g
+      ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">`
+        + `<b style="color:var(--gold-light)">📋 No auto (GAIA · oficial)</b>`
+        + `<div><b>Autuado:</b> ${_e(g.fiscalizado||'—')}${g.doc_fiscalizado?` <span class="mono">(${_e(g.doc_fiscalizado)})</span>`:''}</div>`
+        + `<div><b>Situação:</b> ${_e(g.situacao_fiscalizacao||'—')}</div>`
+        + `<div><b>Bens apreendidos:</b> ${_e(g.bem_apreendido||'—')}</div>`
+        + (g.valor_multa_simples_ufemg?`<div><b>Multa simples:</b> ${_e(String(g.valor_multa_simples_ufemg))} UFEMG${_rsG(g)?` (${_fmtRS(_rsG(g))})`:''}</div>`:'')
+        + `<div style="font-size:10.5px;color:var(--text-hint);margin-top:4px">Dados oficiais importados do GAIA — não editáveis aqui.</div>`
+        + `</div>`
+      : `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:var(--text-hint);font-size:11px">Sem correspondência no GAIA. Use <b>🔄 Atualizar do GAIA</b> para trazer autuado, bens e situação oficiais.</div>`);
+  // Tipo de Cientificação — preserva valor fora da lista (ex.: importado "Imediata"/"Posterior")
+  const selTipo=document.getElementById('e-tipo');
+  Array.from(selTipo.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
+  if(d.tipo_cientificacao && !Array.from(selTipo.options).some(o=>o.value===d.tipo_cientificacao)){
+    const op=document.createElement('option'); op.value=d.tipo_cientificacao; op.textContent=d.tipo_cientificacao+' (importado)'; op.setAttribute('data-extra','1'); selTipo.appendChild(op);
+  }
+  selTipo.value=d.tipo_cientificacao||'';
+  const selSit=document.getElementById('e-situacao');
+  Array.from(selSit.querySelectorAll('option[data-extra]')).forEach(o=>o.remove());
+  if(d.situacao && !Array.from(selSit.options).some(o=>o.value===d.situacao)){
+    const op=document.createElement('option'); op.value=d.situacao; op.textContent=d.situacao; op.setAttribute('data-extra','1'); selSit.appendChild(op);
+  }
+  selSit.value=d.situacao||'';
+  document.getElementById('e-pen').value=d.penalidade_advertencia||'';
+  document.getElementById('e-bens').value=d.bens_apreendidos||'';
+  document.getElementById('e-bensdesc').value=d.bens_descricao||'';
+  onBens();
+  document.getElementById('e-codigo').value = d.codigo_postagem||'';
+  document.getElementById('e-dpost').value = (d.data_postagem||'').slice(0,10);
+  document.getElementById('e-dcien').value = (d.data_cientificacao||'').slice(0,10);
+  document.getElementById('e-ato').value = d.numero_ato||'';
+  document.getElementById('e-dmp').value = (d.data_envio_mp||'').slice(0,10);
+  document.getElementById('e-obs').value = d.obs||'';
+  document.getElementById('e-anexo').value=''; document.getElementById('anexo-status').textContent='';
+  renderAnexoAtual(d);
+  const hist = d.preenchido_por_nome ? `Último preenchimento por ${_e(d.preenchido_por_nome)} em ${_dBR(d.preenchido_em)}.`+(d.notificado_em?` Militares já avisados em ${_dBR(d.notificado_em)}.`:'') : '';
+  document.getElementById('drw-hist').textContent = hist;
+  // leitura para não-gestor: desabilita campos e esconde o Salvar
+  const ro=!IS_GESTOR;
+  document.querySelectorAll('#drw input, #drw select, #drw textarea').forEach(x=>{ x.disabled=ro; });
+  document.getElementById('btn-salvar').style.display = ro?'none':'';
+  if(ro) document.getElementById('drw-tit').textContent='Auto de infração (leitura)';
+  document.getElementById('ov').classList.add('open');
+  document.getElementById('drw').classList.add('open');
+}
+function renderAnexoAtual(d){
+  const box=document.getElementById('anexo-atual');
+  if(d && d.anexo_link){
+    box.innerHTML = `📎 <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">${_e(d.anexo_nome||'arquivo anexado')}</a> <span style="color:var(--text-hint);font-size:11px">— envie outro arquivo para substituir</span>`;
+  } else { box.innerHTML = '<span style="color:var(--text-hint);font-size:12px">Nenhum arquivo anexado ainda.</span>'; }
+}
+function _militaresLongo(d){
+  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' - ':'')+d.origem_militar;   // linha importada (planilha)
+  const parts=[];
+  if(d.comandante) parts.push('Cmt '+_soNome(d.comandante));
+  if(d.motorista) parts.push('Mot '+_soNome(d.motorista));
+  (d.patrulheiros||'').split(/\s*[;,]\s*|\s*\/\s*/).map(_soNome).filter(Boolean).forEach(p=>parts.push(p));
+  return parts.join(', ');
+}
+function fecharDrw(){ document.getElementById('ov').classList.remove('open'); document.getElementById('drw').classList.remove('open'); EDIT_ID=null; }
+function onBens(){ document.getElementById('fld-bensdesc').style.display = document.getElementById('e-bens').value==='Sim'?'':'none'; }
+/* ─── Anexo (Supabase Storage; só o link vai ao banco) ─── */
+function _san(n){ return String(n||'arquivo').replace(/[^\w.\-]+/g,'_').slice(0,80); }
+function _encPath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
+async function uploadAnexo(f){
+  const path=`srai/${new Date().getFullYear()}/${crypto.randomUUID()}-${_san(f.name)}`;
+  const enc=_encPath(path);
+  const AH={apikey:SB_AUTH_KEY,Authorization:'Bearer '+SB_AUTH_KEY};
+  const up=await fetch(`${STORAGE_URL}/object/${BUCKET_ANEXOS}/${enc}`,{method:'POST',headers:{...AH,'Content-Type':f.type||'application/octet-stream','x-upsert':'true'},body:f});
+  if(!up.ok) throw new Error(up.status+' '+await up.text());
+  const sg=await fetch(`${STORAGE_URL}/object/sign/${BUCKET_ANEXOS}/${enc}`,{method:'POST',headers:{...AH,'Content-Type':'application/json'},body:JSON.stringify({expiresIn:SIGN_TTL})});
+  if(!sg.ok) throw new Error('assinatura '+sg.status);
+  const sj=await sg.json();
+  return { link:`${STORAGE_URL}${sj.signedURL||sj.signedUrl}`, path, nome:f.name };
+}
+async function onAnexoSel(){
+  const inp=document.getElementById('e-anexo'); const f=inp.files&&inp.files[0]; if(!f) return;
+  const st=document.getElementById('anexo-status');
+  if(f.size > 15*1048576){ st.style.color='var(--danger)'; st.textContent='⚠ Arquivo acima de 15 MB.'; inp.value=''; return; }
+  st.style.color='var(--text-hint)'; st.textContent='Enviando '+f.name+'…';
+  try{
+    ANEXO_NOVO = await uploadAnexo(f);
+    st.style.color='var(--success)'; st.textContent='✅ '+f.name+' enviado — será vinculado ao salvar.';
+  }catch(e){ st.style.color='var(--danger)'; st.textContent='Erro no upload: '+e.message; inp.value=''; ANEXO_NOVO=null; }
+}
+
+async function salvar(){
+  if(!EDIT_ID) return;
+  const dpost=document.getElementById('e-dpost').value, dcien=document.getElementById('e-dcien').value;
+  const btn=document.getElementById('btn-salvar'); btn.disabled=true; btn.textContent='Salvando…';
+  const dados={
+    situacao:document.getElementById('e-situacao').value,
+    tipo_cientificacao:document.getElementById('e-tipo').value,
+    penalidade_advertencia:document.getElementById('e-pen').value,
+    bens_apreendidos:document.getElementById('e-bens').value,
+    bens_descricao:document.getElementById('e-bens').value==='Sim'?document.getElementById('e-bensdesc').value.trim():'',
+    codigo_postagem:document.getElementById('e-codigo').value.trim(),
+    data_postagem:dpost, data_cientificacao:dcien,
+    numero_ato:document.getElementById('e-ato').value.trim(),
+    data_envio_mp:document.getElementById('e-dmp').value,
+    obs:document.getElementById('e-obs').value.trim()
+  };
+  if(ANEXO_NOVO){ dados.anexo_link=ANEXO_NOVO.link; dados.anexo_path=ANEXO_NOVO.path; dados.anexo_nome=ANEXO_NOVO.nome; }
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_id:EDIT_ID,p_dados:dados})});
+    const j=await r.json();
+    if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+    fecharDrw();
+    toast(j.notificado ? '✅ Salvo. Militares do relatório foram avisados no Meu Dia.' : '✅ Dados salvos.');
+    carregar();
+  }catch(e){
+    toast('Erro ao salvar: '+e.message, true);
+    btn.disabled=false; btn.textContent='Salvar';
+  }
+}
+
+async function sincronizar(){
+  const btn=document.getElementById('btn-sync'); btn.disabled=true; btn.textContent='Sincronizando…';
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_sync`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})});
+    const j=await r.json();
+    if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+    toast(`✅ Sincronizado. ${j.total_autos} auto(s) no total.`);
+    carregar();
+  }catch(e){ toast('Erro ao sincronizar: '+e.message, true); }
+  finally{ btn.disabled=false; btn.textContent='🔄 Sincronizar'; }
+}
+
+/* ─── Exportar Excel ─── */
+function exportarExcel(){
+  const arr=filtrados();
+  if(!arr.length){ toast('Nada para exportar com os filtros atuais.', true); return; }
+  const linhas=arr.map(d=>({
+    'Nº PM': d.nr_pm||'',
+    'Militar': d.origem_militar||_militaresLongo(d),
+    'Grupamento': d.grupamento||'',
+    'Nº do Auto de Infração': d.numero_auto||'',
+    'Data do Auto': _dBR(d.data_auto||d.data_relatorio),
+    'Nº do REDS': d.numero_reds||'',
+    'Nº do Ato de Fiscalização': d.numero_ato||'',
+    'Situação do Processo': d.situacao||'',
+    'Tipo de Cientificação': d.tipo_cientificacao||'',
+    'Penalidade de Advertência': d.penalidade_advertencia||'',
+    'Bens Apreendidos': d.bens_apreendidos||'',
+    'Quais bens': d.bens_descricao||'',
+    'Código de Postagem': d.codigo_postagem||'',
+    'Data da Postagem': _dBR(d.data_postagem),
+    'Data da Cientificação': _dBR(d.data_cientificacao),
+    'Data Envio AI ao MP': _dBR(d.data_envio_mp),
+    'Status': d.status==='concluido'?'Concluído':'Pendente',
+    'Anexo (link)': d.anexo_link||'',
+    'Observações': d.obs||''
+  }));
+  const ws=XLSX.utils.json_to_sheet(linhas);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Autos de Infração');
+  XLSX.writeFile(wb, `Controle_Autos_Infracao_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
+
+/* ─── Importar planilha do Google ─── */
+let IMP_ROWS=[];
+function abrirImport(){
+  IMP_ROWS=[]; document.getElementById('imp-file').value=''; document.getElementById('imp-preview').innerHTML='';
+  document.getElementById('btn-imp').disabled=true;
+  document.getElementById('ov-imp').classList.add('open'); document.getElementById('drw-imp').classList.add('open');
+}
+function fecharImport(){ document.getElementById('ov-imp').classList.remove('open'); document.getElementById('drw-imp').classList.remove('open'); }
+
+// ── Atualizar do GAIA ──
+let _gaiaBmPronto=false;
+function abrirGaiaUpd(){ document.getElementById('ov-gaia').classList.add('open'); document.getElementById('drw-gaia').classList.add('open'); montarBookmarkletSrai(); }
+function fecharGaiaUpd(){ document.getElementById('ov-gaia').classList.remove('open'); document.getElementById('drw-gaia').classList.remove('open'); }
+async function montarBookmarkletSrai(){
+  if(_gaiaBmPronto) return; const a=document.getElementById('gaia-bm'), st=document.getElementById('gaia-bm-st');
+  try{
+    let src=await (await fetch('gaia-robo.js',{cache:'no-store'})).text();
+    src=src.split('__PAINEL_ORIGIN__').join(location.origin);
+    a.href='javascript:'+encodeURIComponent(src); _gaiaBmPronto=true; if(st) st.textContent='← arraste para os favoritos';
+  }catch(e){ if(st) st.textContent='(recarregue a página se o atalho não montar)'; }
+}
+async function recarregarGaia(btn){
+  const t0=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Recarregando…'; }
+  try{ await carregarRefs(true); atualizarKpis(); render(); toast(`Dados do GAIA atualizados (${GAIA_BY_AI.size} autos oficiais).`); }
+  catch(e){ toast('Erro ao recarregar: '+e.message, true); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent=t0; } }
+}
+function _impNorm(k){ return String(k||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim(); }
+function _pick(obj, ...needles){
+  for(const k of Object.keys(obj)){ const kk=_impNorm(k); for(const n of needles){ if(kk.includes(n)) return obj[k]; } }
+  return '';
+}
+function _dImp(v){
+  if(v==null||v==='') return '';
+  if(v instanceof Date && !isNaN(v)){ return String(v.getDate()).padStart(2,'0')+'/'+String(v.getMonth()+1).padStart(2,'0')+'/'+v.getFullYear(); }
+  return String(v).trim();
+}
+function onImpFile(){
+  const f=document.getElementById('imp-file').files[0]; if(!f) return;
+  const rd=new FileReader();
+  rd.onload=e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});
+      const sheetName=wb.SheetNames.find(n=>/respost/i.test(n))||wb.SheetNames[0];
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{defval:''});
+      IMP_ROWS = rows.map(r=>({
+        nr_pm: String(_pick(r,'n pm','no pm','pm')||'').trim(),
+        origem_militar: String(_pick(r,'posto','nome de guerra','nome')||'').trim(),
+        grupamento: String(_pick(r,'grupamento')||'').trim(),
+        numero_auto: String(_pick(r,'auto de infra')||'').trim(),
+        data_auto: _dImp(_pick(r,'data do auto','data auto')),
+        numero_reds: String(_pick(r,'reds')||'').trim(),
+        situacao: String(_pick(r,'situa','status','andamento')||'').trim(),
+        tipo_cientificacao: String(_pick(r,'tipo de cientific')||'').trim(),
+        codigo_postagem: String(_pick(r,'codigo de postagem','codigo postagem')||'').trim(),
+        data_postagem: _dImp(_pick(r,'data da postagem','data postagem')),
+        data_cientificacao: _dImp(_pick(r,'data da cientific','data cientific')),
+        data_envio_mp: _dImp(_pick(r,'envio ai','ministerio','mp'))
+      })).filter(x=>x.numero_auto && !/^x+$/i.test(x.numero_auto));
+      const prev=document.getElementById('imp-preview');
+      if(!IMP_ROWS.length){ prev.innerHTML='<div class="empty">Nenhuma linha com Nº de Auto válido encontrada.</div>'; document.getElementById('btn-imp').disabled=true; return; }
+      prev.innerHTML=`<div style="font-size:12.5px;color:var(--text-muted)">Encontradas <b style="color:var(--gold)">${IMP_ROWS.length}</b> linha(s) com Auto de Infração. Amostra:</div>`+
+        `<div style="margin-top:6px;max-height:230px;overflow:auto;border:1px solid var(--border);border-radius:8px"><table style="font-size:11.5px"><thead><tr><th>Auto</th><th>Data</th><th>REDS</th><th>Tipo</th><th>Post.</th><th>Cient.</th></tr></thead><tbody>`+
+        IMP_ROWS.slice(0,8).map(x=>`<tr><td class="mono">${_e(x.numero_auto)}</td><td>${_e(x.data_auto)}</td><td class="mono">${_e(x.numero_reds)}</td><td>${_e(x.tipo_cientificacao)}</td><td>${_e(x.data_postagem)}</td><td>${_e(x.data_cientificacao)}</td></tr>`).join('')+
+        `</tbody></table></div>`;
+      document.getElementById('btn-imp').disabled=false;
+    }catch(err){ toast('Erro ao ler o arquivo: '+err.message, true); }
+  };
+  rd.readAsArrayBuffer(f);
+}
+async function confirmarImport(){
+  if(!IMP_ROWS.length) return;
+  const btn=document.getElementById('btn-imp'); btn.disabled=true; btn.textContent='Importando…';
+  try{
+    let proc=0;
+    for(let i=0;i<IMP_ROWS.length;i+=500){
+      const lote=IMP_ROWS.slice(i,i+500);
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_importar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_linhas:lote})});
+      const j=await r.json();
+      if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      proc+=j.processados||0;
+    }
+    fecharImport(); toast(`✅ Importação concluída: ${proc} registro(s).`); carregar();
+  }catch(e){ toast('Erro ao importar: '+e.message, true); btn.disabled=false; btn.textContent='Importar'; }
+}
+
+boot();
+</script>
+</body>
+</html>

@@ -1120,6 +1120,78 @@ const REPEATABLE_CONFIGS = {
   },
 };
 
+// ── Autos de Infração: ao lançar um Auto, perguntar o TIPO DE CIENTIFICAÇÃO
+//    (Imediata/Posterior) e se houve BENS APREENDIDOS (Sim/Não + descrição).
+//    Injetado UMA vez em TODA categoria que tenha o campo de Auto de Infração,
+//    logo após ele — assim renderização, validação, serialização e load-back
+//    tratam-nos como campos normais (viram colunas no relatório, e a SRAI os lê). ──
+// ── Painel POR-AUTO (SRAI): cada Auto de Infração tem o seu Tipo de
+//    Cientificação, Penalidade de Advertência e Bens Apreendidos, que só
+//    aparecem quando o Nº do auto é preenchido. A SRAI cria 1 registro por auto.
+const TIPO_CIENT_OPTS = ['Cientificação imediata','Cientificação eletrônica com adesão prévia','Cientificação eletrônica sem adesão prévia','Cientificação por termo de ofício'];
+const AUTO_DET_KEY = 'Autos de Infração — detalhes';   // chave estruturada (JSON) gravada no item
+let _autoUidSeq = 0;
+// Painel de detalhes de um auto (escondido até o número ser preenchido).
+function _autoDetalheHTML(){
+  const uid = 'au' + (++_autoUidSeq);
+  const opts = TIPO_CIENT_OPTS.map(o => `<option>${o}</option>`).join('');
+  const ro = 'style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:400;"';
+  const rr = 'style="display:flex;gap:20px;flex-wrap:wrap;margin-top:4px;"';
+  return `
+    <div class="auto-det" data-auto-det style="display:none;margin:5px 0 2px;padding:10px 12px;border:1px solid var(--border-mid);border-left:3px solid var(--gold);border-radius:8px;">
+      <div class="field" style="margin-bottom:9px">
+        <label style="font-size:11px">Tipo de Cientificação</label>
+        <select data-auto-tipo><option value="">Selecione…</option>${opts}</select>
+        <p class="field-note">Como o autuado foi/será cientificado deste Auto de Infração.</p>
+      </div>
+      <div class="field" style="margin-bottom:9px">
+        <label style="font-size:11px">Penalidade de Advertência?</label>
+        <div class="radio-row" ${rr}>
+          <label class="radio-opt" ${ro}><input type="radio" name="pen_${uid}" value="Sim" data-auto-pen> Sim</label>
+          <label class="radio-opt" ${ro}><input type="radio" name="pen_${uid}" value="Não" data-auto-pen> Não</label>
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:9px">
+        <label style="font-size:11px">Houve bens apreendidos?</label>
+        <div class="radio-row" ${rr}>
+          <label class="radio-opt" ${ro}><input type="radio" name="bens_${uid}" value="Sim" data-auto-bens> Sim</label>
+          <label class="radio-opt" ${ro}><input type="radio" name="bens_${uid}" value="Não" data-auto-bens> Não</label>
+        </div>
+      </div>
+      <div class="field" data-auto-bensdesc-wrap style="display:none;margin-bottom:0">
+        <label style="font-size:11px">Quais bens apreendidos?</label>
+        <textarea data-auto-bensdesc placeholder="Descrição dos bens apreendidos…"></textarea>
+      </div>
+    </div>`;
+}
+// Inner da linha do auto (Número + Ano [+ remover]).
+function _autoRowInner(primeira, label, required){
+  const anoAtual = new Date().getFullYear();
+  return `<input type="text" placeholder="Número" data-numeric="1" data-auto-num data-label="${label}"${required?' data-required="1"':''}>`
+    + `<input type="text" placeholder="Ano" data-numeric="1" data-nocount="1" maxlength="4" value="${anoAtual}" style="flex:0 0 90px;max-width:90px;" data-auto-ano>`
+    + (primeira ? '' : `<button type="button" class="mini-remove" aria-label="Remover">&times;</button>`);
+}
+// Um auto completo: linha + painel.
+function _autoItemHTML(primeira, label, required){
+  return `<div class="auto-item"><div class="mini-row">${_autoRowInner(primeira, label, required)}</div>${_autoDetalheHTML()}</div>`;
+}
+// Coleta, por auto preenchido, {n:"NUM/ANO", tipo, pen, bens, bensDesc}.
+function _coletarAutosDetalhe(fieldDiv){
+  const out = [];
+  fieldDiv.querySelectorAll('.auto-item').forEach(item => {
+    const num = ((item.querySelector('[data-auto-num]')||{}).value || '').trim();
+    if (!num) return;
+    const ano = ((item.querySelector('[data-auto-ano]')||{}).value || '').trim();
+    const tipo = (item.querySelector('[data-auto-tipo]')||{}).value || '';
+    const penEl = item.querySelector('input[data-auto-pen]:checked');
+    const bensEl = item.querySelector('input[data-auto-bens]:checked');
+    const bensDesc = (item.querySelector('[data-auto-bensdesc]')||{}).value || '';
+    out.push({ n: ano ? `${num}/${ano}` : num, tipo, pen: penEl?penEl.value:'',
+               bens: bensEl?bensEl.value:'', bensDesc: (bensEl&&bensEl.value==='Sim')?bensDesc.trim():'' });
+  });
+  return out;
+}
+
 // ---------- Máscaras de campo (REDS e Ato de Fiscalização) ----------
 // Data de hoje no formato YYYY-MM-DD (fuso local), pra usar como max dos campos de data.
 function hojeISO(){
@@ -2632,13 +2704,9 @@ function bindMiniLists(root){
           <button type="button" class="mini-remove" aria-label="Remover">&times;</button>
         `;
       } else if (kind === 'auto-infracao'){
-        const anoAtual = new Date().getFullYear();
         const labelTexto = fieldDiv.querySelector('label') ? fieldDiv.querySelector('label').textContent : '';
-        row.innerHTML = `
-          <input type="text" placeholder="Número" data-numeric="1" data-label="${labelTexto}">
-          <input type="text" placeholder="Ano" data-numeric="1" data-nocount="1" maxlength="4" value="${anoAtual}" style="flex:0 0 90px;max-width:90px;">
-          <button type="button" class="mini-remove" aria-label="Remover">&times;</button>
-        `;
+        row.className = 'auto-item';   // vira o wrapper (linha + painel), não só a mini-row
+        row.innerHTML = `<div class="mini-row">${_autoRowInner(false, labelTexto, false)}</div>` + _autoDetalheHTML();
       } else {
         const labelTexto = fieldDiv.querySelector('label') ? fieldDiv.querySelector('label').textContent : '';
         row.innerHTML = `
@@ -2654,6 +2722,28 @@ function bindMiniLists(root){
       searchifySelectsIn(row);
       row.querySelector('.mini-remove').addEventListener('click', () => row.remove());
     });
+
+    // Auto de Infração: o painel (Tipo/Penalidade/Bens) aparece quando o NÚMERO
+    // é preenchido; "Quais bens" aparece quando "Houve bens apreendidos?" = Sim.
+    if (kind === 'auto-infracao'){
+      const toggleDet = (item) => {
+        if (!item) return;
+        const num = item.querySelector('[data-auto-num]');
+        const det = item.querySelector('[data-auto-det]');
+        if (det) det.style.display = (num && num.value.trim()) ? '' : 'none';
+      };
+      fieldDiv.addEventListener('input', (e) => {
+        if (e.target && e.target.matches && e.target.matches('[data-auto-num]')) toggleDet(e.target.closest('.auto-item'));
+      });
+      fieldDiv.addEventListener('change', (e) => {
+        if (e.target && e.target.matches && e.target.matches('input[data-auto-bens]')){
+          const it = e.target.closest('.auto-item'); if (!it) return;
+          const wrap = it.querySelector('[data-auto-bensdesc-wrap]');
+          if (wrap) wrap.style.display = (e.target.value === 'Sim' && e.target.checked) ? '' : 'none';
+        }
+      });
+      fieldDiv.querySelectorAll('.auto-item').forEach(toggleDet);
+    }
   });
 }
 
@@ -3107,10 +3197,7 @@ function fieldInputHTML(field, idx){
       <div class="field" data-auto-infracao="1" data-mini-field data-mini-kind="auto-infracao">
         <label>${field.label}</label>
         <div class="mini-list">
-          <div class="mini-row">
-            <input type="text" placeholder="Número" data-numeric="1" data-label="${field.label}"${requiredAttr}>
-            <input type="text" placeholder="Ano" data-numeric="1" data-nocount="1" maxlength="4" value="${anoAtual}" style="flex:0 0 90px;max-width:90px;">
-          </div>
+          ${_autoItemHTML(true, field.label, !!field.required)}
         </div>
         <button type="button" class="btn-add-mini">+ Adicionar Auto de Infração</button>
       </div>`;
@@ -3622,6 +3709,24 @@ function validarModalAtual(){
       problemas.push('"Nº Ato de Fiscalização" é obrigatório quando "Nº Auto de Infração" foi preenchido.');
     }
 
+    // POR AUTO: com o NÚMERO preenchido (e demanda FINALIZADA), exige Tipo de
+    // Cientificação, Penalidade de Advertência e Bens Apreendidos (Quais se "Sim").
+    if (sitEntry === 'FINALIZADA' && autoInfracaoBox){
+      Array.from(autoInfracaoBox.querySelectorAll('.auto-item')).forEach((item, idx) => {
+        const num = ((item.querySelector('[data-auto-num]')||{}).value || '').trim();
+        if (!num) return;
+        const ref = `(Auto ${idx+1}: ${num})`;
+        if (!((item.querySelector('[data-auto-tipo]')||{}).value || '').trim())
+          problemas.push(`"Tipo de Cientificação" é obrigatório ${ref}.`);
+        if (!item.querySelector('input[data-auto-pen]:checked'))
+          problemas.push(`Informe "Penalidade de Advertência?" ${ref}.`);
+        const bensEl = item.querySelector('input[data-auto-bens]:checked');
+        if (!bensEl) problemas.push(`Informe "Houve bens apreendidos?" ${ref}.`);
+        else if (bensEl.value === 'Sim' && !((item.querySelector('[data-auto-bensdesc]')||{}).value || '').trim())
+          problemas.push(`"Quais bens apreendidos?" é obrigatório ${ref}.`);
+      });
+    }
+
     // EM ANDAMENTO (continua no próximo serviço): a demanda ainda será finalizada,
     // então exige só o Nº REDS e a Data (os campos específicos ficam p/ a baixa).
     if (sitEntry === 'EM_ANDAMENTO' && preenchida){
@@ -4125,6 +4230,7 @@ function preencherEntradaPorLabel_(escopo, itemData){
   }
   Object.keys(itemData).forEach(label => {
     if (label === SITUACAO_ROTULO_KEY) return; // tratada à parte (acima)
+    if (label === AUTO_DET_KEY) return;        // detalhes por-auto: aplicados no bloco do Auto de Infração
     const valor = itemData[label];
     if (valor === undefined || valor === null || valor === '') return;
     const candidatos = Array.from(escopo.querySelectorAll('input, select, textarea'));
@@ -4182,6 +4288,26 @@ function preencherEntradaPorLabel_(escopo, itemData){
           inputs[1].dispatchEvent(new Event('change', { bubbles: true }));
         }
       });
+      // Detalhes por-auto (Tipo/Penalidade/Bens): formato novo (JSON) ou, em
+      // relatórios antigos, os campos compartilhados do item (fallback, aplica a todos).
+      try {
+        const itens = fieldDiv.querySelectorAll('.auto-item');
+        let det = itemData[AUTO_DET_KEY];
+        if (typeof det === 'string'){ try { det = JSON.parse(det); } catch(_){ det = null; } }
+        const aplicar = (item, tipo, pen, bens, bensDesc) => {
+          const t=item.querySelector('[data-auto-tipo]'); if (t && tipo) t.value = tipo;
+          if (pen){ const p=item.querySelector(`input[data-auto-pen][value="${pen}"]`); if (p) p.checked = true; }
+          if (bens){ const b=item.querySelector(`input[data-auto-bens][value="${bens}"]`); if (b){ b.checked = true; b.dispatchEvent(new Event('change', { bubbles: true })); } }
+          const d=item.querySelector('[data-auto-bensdesc]'); if (d && bensDesc) d.value = bensDesc;
+        };
+        if (Array.isArray(det) && det.length){
+          det.forEach((o, idx) => { const item = itens[idx]; if (item) aplicar(item, o.tipo, o.pen, o.bens, o.bensDesc); });
+        } else {
+          const shT=itemData['Tipo de Cientificação'], shP=itemData['Penalidade de Advertência?'],
+                shB=itemData['Houve bens apreendidos?'], shD=itemData['Quais bens apreendidos?'];
+          if (shT||shP||shB||shD) itens.forEach(item => aplicar(item, shT, shP, shB, shD));
+        }
+      } catch(_){}
       return;
     }
 
@@ -4548,6 +4674,13 @@ function collectCategoryEntries(id){
       return;
     }
 
+    if (f.dataset.autoInfracao === '1'){
+      campos[label] = lerValorDoCampo_(f);                 // string "N/AAAA, ..." (planilha/compat)
+      const det = _coletarAutosDetalhe(f);
+      if (det.length) campos[AUTO_DET_KEY] = JSON.stringify(det);   // detalhes por-auto (a SRAI lê isto)
+      return;
+    }
+
     campos[label] = lerValorDoCampo_(f); // guarda mesmo vazio, pra o resumo mostrar "não preenchido"
   }
 
@@ -4603,7 +4736,7 @@ function buildCategorySummary(id){
   const entries = collectCategoryEntries(id);
   if (!entries.length) return '<p class="placeholder-note">Sem detalhes disponíveis.</p>';
   return entries.map((campos, idx) => {
-    const rows = Object.entries(campos).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
+    const rows = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
     return `<table class="review-table review-entry"><tr><td colspan="2" class="review-entry-title">Item ${idx + 1}</td></tr>${rows}</table>`;
   }).join('');
 }
@@ -4859,7 +4992,7 @@ function buildReviewHTML(){
   const apoioEntries = collectApoioEntries();
   if (apoioEntries.length){
     const rows = apoioEntries.map((campos, idx) => {
-      const linhas = Object.entries(campos).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
+      const linhas = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
       return `<table class="review-table review-entry"><tr><td colspan="2" class="review-entry-title">Equipe ${idx + 1}</td></tr>${linhas}</table>`;
     }).join('');
     html += `<div class="review-section"><h4>Equipe de Apoio <span class="review-count">${apoioEntries.length}</span></h4>${rows}</div>`;
