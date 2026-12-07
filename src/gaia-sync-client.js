@@ -37,18 +37,94 @@
   function _montarGpMap(){ _GPMAP=new Map(); (EF||[]).forEach(m=>{ const id=m.grupamento_id||''; const gp=(id.match(/(\d+)\s*GP/i)||[])[1], pel=(id.match(/(\d+)\s*PEL/i)||[])[1]; if(gp&&pel&&!_GPMAP.has(gp+'|'+pel)) _GPMAP.set(gp+'|'+pel,id); }); }
   function _grupDaUnidade(uni){ if(!uni) return null; const pel=(uni.match(/(\d+)\s*º?\s*Pel/i)||[])[1], gp=(uni.match(/(\d+)\s*º?\s*Gp/i)||[])[1]; if(!gp||!pel) return null; if(_GPMAP&&_GPMAP.has(gp+'|'+pel)) return _GPMAP.get(gp+'|'+pel); return gp+' GP / '+pel+' PEL / 3 Cia PM MAmb'; }
 
+  // ── leitura tolerante de colunas/abas (acento/variação) ──
+  function _na(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim(); }
+  function _sheet(wb, pref){ pref=_na(pref); const sn=wb.SheetNames.find(x=>_na(x).indexOf(pref)===0); return sn?XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:''}):[]; }
+  function _g(row, needle){ needle=_na(needle); let k; for(k in row){ if(_na(k)===needle) return row[k]; } for(k in row){ if(_na(k).indexOf(needle)===0) return row[k]; } for(k in row){ if(_na(k).indexOf(needle)>=0) return row[k]; } return ''; }
+  function _idxAto(rows){ const m=new Map(); rows.forEach(r=>{ const k=String(_g(r,'num_ato_fisc')||'').trim(); if(!k) return; (m.get(k)||m.set(k,[]).get(k)).push(r); }); return m; }
+  var _MATMAP=null;
+  function _montarMatMap(){ _MATMAP=new Map(); (EF||[]).forEach(m=>{ const d=String(m.matricula||'').replace(/\D/g,''); if(d&&!_MATMAP.has(d)) _MATMAP.set(d,m); }); }
+  function _milEquipe(masp, nome){
+    const d=String(masp||'').replace(/\D/g,'');
+    const m = d && _MATMAP ? _MATMAP.get(d) : null;
+    if(m) return {matricula:m.matricula, nome:m.nome_completo, grupamento_id:m.grupamento_id};
+    const c = nome ? _casar(nome) : null; if(c) return c;
+    return nome ? {matricula:(d||nome), nome:nome, grupamento_id:''} : null;   // mantém o integrante mesmo sem casar
+  }
+
   async function _importarXlsx(buf, setSt){
-    await _efetivo(); _montarGpMap();
+    await _efetivo(); _montarGpMap(); _montarMatMap();
     const wb=XLSX.read(buf,{type:'array',cellDates:true});
+    if(wb.SheetNames.length>3 && wb.SheetNames.some(s=>_na(s).indexOf('ato de fisc')===0)) return await _parseMultiaba(wb, setSt);
+    return await _parseSingle(wb, setSt);
+  }
+
+  // ── MULTIABA (Gerar Relatório): junta as abas por NUM_ATO_FISC ──
+  async function _parseMultiaba(wb, setSt){
+    const atos=_sheet(wb,'ato de fisc');
+    const equipe=_idxAto(_sheet(wb,'equipe'));
+    const ais=_idxAto(_sheet(wb,'auto de infra'));
+    const atv=_idxAto(_sheet(wb,'atividade'));
+    const env=_idxAto(_sheet(wb,'envolvido'));
+    const dem=_idxAto(_sheet(wb,'tipo de demanda'));
+    const apr=_idxAto(_sheet(wb,'apreens'));
+    setSt(`Lidos ${atos.length} atos de fiscalização…`);
+    const fisc=[]; const payload=[]; let fora=0;
+    for(const a of atos){
+      const num=String(_g(a,'num_ato_fisc')||'').trim(); if(!num) continue;
+      const uni=String(_g(a,'unidade do respons')||_g(a,'unidade')||'').trim();
+      if(uni && !_is3Cia(uni)){ fora++; continue; }
+      const mil=[]; const seen=new Set();
+      (equipe.get(num)||[]).forEach(e=>{ const m=_milEquipe(_g(e,'masp'), _g(e,'nome_integrante')||_g(e,'nome')); if(m){ const key=m.matricula||m.nome; if(!seen.has(key)){ seen.add(key); mil.push(m); } } });
+      const gu=_grupDaUnidade(uni);
+      const grps = gu?[gu]:[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
+      const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{}, envR=(env.get(num)||[])[0]||{}, aprR=(apr.get(num)||[])[0]||{};
+      const aiRows=ais.get(num)||[]; const ai0=aiRows[0]||{};
+      const base={
+        num_ato_fisc:num, municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
+        data_abertura:_dataISO(_g(a,'data_abertura')), situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
+        operacao_vinculada:String(_g(a,'operacao_vinculada')||'').trim(), nome_operacao:String(_g(a,'nome_operacao')||'').trim(),
+        tipo_demanda:String(_g(demR,'tipo_demanda')||'').trim(), demandante:String(_g(demR,'demandante')||'').trim(),
+        agenda:String(_g(atvR,'agenda')||'').trim(), bioma:'', porte:String(_g(atvR,'porte')||'').trim(),
+        latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
+        bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps, raw:{}
+      };
+      fisc.push(Object.assign({}, base, {
+        num_ai:String(_g(ai0,'num_ai')||'').trim(),
+        fiscalizado:String(_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
+        doc_fiscalizado:String(_g(ai0,'doc_fiscalizado')||_g(envR,'cpf')||'').trim(),
+        descricao_infracao:String(_g(ai0,'descricao_infracao')||'').trim(),
+        af_vinculado:String(_g(ai0,'af_vinculado')||'').trim(), status_af:'', status_ai:String(_g(ai0,'status_ai')||'').trim()
+      }));
+      for(const ai of aiRows){
+        const numai=String(_g(ai,'num_ai')||'').trim(); if(!numai) continue;
+        payload.push(Object.assign({}, base, {
+          num_ai:numai, af_vinculado:String(_g(ai,'af_vinculado')||'').trim(),
+          fiscalizado:String(_g(ai,'fiscalizado')||'').trim(), doc_fiscalizado:String(_g(ai,'doc_fiscalizado')||'').trim(),
+          nome_envolvido:String(_g(envR,'nome_envolvido')||'').trim(), cpf_envolvido:String(_g(envR,'cpf')||'').trim(),
+          descricao_infracao:String(_g(ai,'descricao_infracao')||'').trim(), codigo_ai:String(_g(ai,'codigo')||'').trim(),
+          descricao_codigo:String(_g(ai,'descricao_codigo')||'').trim(),
+          valor_multa_simples_ufemg:(_g(ai,'valor_multa_simples')===''?'':String(_numBR(_g(ai,'valor_multa_simples')))),
+          valor_multa_diaria_ufemg:(_g(ai,'valor_multa_diaria')===''?'':String(_numBR(_g(ai,'valor_multa_diaria')))),
+          valor_advertencia_ufemg:(_g(ai,'valor_advertencia')===''?'':String(_numBR(_g(ai,'valor_advertencia')))),
+          status_af:'', status_ai:String(_g(ai,'status_ai')||'').trim(), valoracao_bem:''
+        }));
+      }
+    }
+    if(!fisc.length && !payload.length){ setSt('Nenhum ato da 3ª Cia encontrado.'); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:atos.length}; }
+    return await _gravar(fisc, payload, fora, atos.length, setSt);
+  }
+
+  // ── legado: UNIFICADO (uma aba só, colunas GCOL) ──
+  async function _parseSingle(wb, setSt){
     const ws=wb.Sheets[wb.SheetNames.find(n=>/ato/i.test(n))||wb.SheetNames[0]];
     const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
-    // detecta a coluna de UNIDADE do responsável pelo ato (escopo 3ª Cia)
     const UNICOL = rows.length ? (Object.keys(rows[0]).find(k=>/unidade/i.test(k)&&/respons/i.test(k)) || Object.keys(rows[0]).find(k=>/unidade/i.test(k))) : null;
-    setSt(`Lidas ${rows.length} linhas do GAIA…`);
+    setSt(`Lidas ${rows.length} linhas…`);
     const payload=[]; const fisc=[]; let fora=0;
     for(const row of rows){
       const uni = UNICOL ? String(row[UNICOL]||'').trim() : '';
-      if(uni && !_is3Cia(uni)){ fora++; continue; }   // descarta só o que a unidade diz NÃO ser 3ª Cia
+      if(uni && !_is3Cia(uni)){ fora++; continue; }
       const serv=String(row[GCOL.servidores]||'').trim();
       const mil=[]; const seen=new Set();
       serv.split('|').map(s=>s.trim()).filter(Boolean).forEach(n=>{ const m=_casar(n); if(m&&!seen.has(m.matricula)){ seen.add(m.matricula); mil.push(m); } });
@@ -56,24 +132,27 @@
       const grps = gu ? [gu] : [...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
       const o={militares:mil,grupamentos:grps,raw:{}};
       for(const k in GCOL){ let v=row[GCOL[k]]; if(k==='data_abertura') v=_dataISO(v); else if(/ufemg|latitude|longitude/.test(k)) v=(v===''?'':String(_numBR(v))); else v=(v==null?'':String(v).trim()); o[k]=v; }
-      if(o.num_ato_fisc) fisc.push(o);   // TODOS os atos de fiscalização da 3ª Cia
-      if(o.num_ai) payload.push(o);      // só os que viraram auto de infração
+      if(o.num_ato_fisc) fisc.push(o);
+      if(o.num_ai) payload.push(o);
     }
     if(!payload.length && !fisc.length){ setSt(`Nenhum ato da 3ª Cia (${rows.length} lidas).`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:rows.length}; }
-    // 1) atos de fiscalização (todos) → gaia_fisc_importar
+    return await _gravar(fisc, payload, fora, rows.length, setSt);
+  }
+
+  // ── grava os dois: gaia_fiscalizacoes (todos) + gaia_atos (com AI) ──
+  async function _gravar(fisc, payload, fora, lidas, setSt){
     for(let i=0;i<fisc.length;i+=200){
       const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:fisc.slice(i,i+200)})});
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
       setSt(`Gravando fiscalizações… ${Math.min(i+200,fisc.length)}/${fisc.length}`);
     }
-    // 2) autos de infração (com AI) → gaia_importar
     let ins=0,upd=0;
     for(let i=0;i<payload.length;i+=200){
       const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:payload.slice(i,i+200)})});
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
       ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando autos… ${Math.min(i+200,payload.length)}/${payload.length}`);
     }
-    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil:fora,lidas:rows.length};
+    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil:fora,lidas};
   }
 
   // ── UI (modal próprio, injetado) ──
@@ -159,6 +238,7 @@
   window.GaiaSync = {
     atualizar: function(opts){ _telaPeriodo(opts||{}); },
     cadastrar: function(opts){ _pend=opts||{}; _telaCadastro(); },
+    importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos
     _salvar, _irPeriodo, _close
   };
 })();

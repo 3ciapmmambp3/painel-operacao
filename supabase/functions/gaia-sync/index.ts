@@ -89,12 +89,12 @@ function filtroQS(de: string, ate: string): string {
     + `&agenda=${encodeURIComponent('{"azul":false,"marron":false,"verdeFauna":false,"verdeFlora":false}')}`
     + `&bioma=${encodeURIComponent('{"caatinga":false,"cerrado":false,"mataAtlantica":false}')}`
     + `&dataPeriodoInicial=${de}&dataPeriodoFinal=${ate}`
-    + `&abaAtoFiscalizacao=true&abaAutoNotificacao=false&abaTipoDeDemanda=true&abaCientificacao=true`
-    + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=false`
+    + `&abaAtoFiscalizacao=true&abaAutoNotificacao=true&abaTipoDeDemanda=true&abaCientificacao=true`
+    + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=true`
     + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=false`;
 }
 async function solicitar(token: string, de: string, ate: string): Promise<string> {
-  const r = await fetch(`${REL}/solicitar?tipo=UNIFICADO&${filtroQS(de, ate)}`, { method: "POST", headers: gaiaH(token) });
+  const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate)}`, { method: "POST", headers: gaiaH(token) });
   const t = await r.text();
   if (r.status !== 202 && !r.ok) throw new Error(`solicitar HTTP ${r.status}: ${t.slice(0, 120)}`);
   const m = t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
