@@ -28,6 +28,13 @@
   .controls .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gold);font-weight:700}
   .controls select,.controls input{background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 11px;color:var(--text-white);font-size:12.5px;outline:none}
   .controls select:focus,.controls input:focus{border-color:var(--gold)}
+  .yrsel{position:relative;display:inline-block}
+  .yrsel>summary{list-style:none;cursor:pointer;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 11px;color:var(--text-white);font-size:12.5px;min-width:80px}
+  .yrsel>summary::-webkit-details-marker{display:none}
+  .yrsel[open]>summary{border-color:var(--gold)}
+  .yrsel-pop{position:absolute;z-index:50;margin-top:4px;background:var(--bg-card);border:1px solid var(--border-mid);border-radius:8px;padding:8px;min-width:120px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  .yrsel-pop label{display:flex;align-items:center;gap:7px;padding:4px 6px;font-size:12.5px;cursor:pointer;color:var(--text-white)}
+  .yrsel-pop label:hover{background:var(--bg-hover)}
   .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
   .kpi{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;position:relative;overflow:hidden}
   .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--gold)}
@@ -104,6 +111,8 @@
     <select id="f-agenda" onchange="calcular()"><option value="">Todas</option></select>
     <span class="lbl">Demanda</span>
     <select id="f-tipo" onchange="calcular()"><option value="">Todas</option></select>
+    <span class="lbl">Ano</span>
+    <details class="yrsel" id="f-ano-wrap"><summary id="f-ano-sum">Todos</summary><div class="yrsel-pop" id="f-ano-pop"></div></details>
     <span class="lbl">De</span><input id="f-di" type="date" onchange="calcular()">
     <span class="lbl">Até</span><input id="f-df" type="date" onchange="calcular()">
   </div>
@@ -246,6 +255,7 @@ async function carregar(){
     const selM=document.getElementById('f-mil'); selM.innerHTML='<option value="">Todos</option>'+[...mils.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${_e(k)}">${_e(v)}</option>`).join('');
     const selA=document.getElementById('f-agenda'); selA.innerHTML='<option value="">Todas</option>'+[...ags].sort().map(a=>`<option>${_e(a)}</option>`).join('');
     const selT=document.getElementById('f-tipo'); selT.innerHTML='<option value="">Todas</option>'+[...tps].sort().map(a=>`<option>${_e(a)}</option>`).join('');
+    _popAnos();
     calcular();
   }catch(e){ document.getElementById('kpis').innerHTML=`<div class="empty">Erro ao carregar: ${_e(e.message)}</div>`; }
 }
@@ -257,6 +267,7 @@ function filtrados(){
   const grp=document.getElementById('f-grup').value, mil=document.getElementById('f-mil').value;
   const sit=document.getElementById('f-sit').value, ag=document.getElementById('f-agenda').value, tp=document.getElementById('f-tipo').value;
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
+  const anos=anosSelecionados();
   return DADOS.filter(d=>{
     if(grp && !(d.grupamentos||[]).includes(grp)) return false;
     if(mil && !(d.militares||[]).some(m=>(m.matricula||m.nome)===mil)) return false;
@@ -264,6 +275,7 @@ function filtrados(){
     if(ag && d.agenda!==ag) return false;
     if(tp && d.tipo_demanda!==tp) return false;
     const dt=String(d.data_abertura||'').slice(0,10);
+    if(anos.length && !anos.includes(dt.slice(0,4))) return false;
     if(di && (!dt||dt<di)) return false;
     if(df && (!dt||dt>df)) return false;
     if(q){
@@ -331,11 +343,19 @@ function porChave(arr, keysFn){
   arr.forEach(d=>{ const ks=keysFn(d); (ks.length?ks:['—']).forEach(k=>{ k=k||'—'; const o=m.get(k)||{c:0,a:0}; if(_conc(d))o.c++; else o.a++; m.set(k,o); }); });
   return [...m.entries()].map(([k,o])=>[k,o.c,o.a]).sort((a,b)=>(b[1]+b[2])-(a[1]+a[2])).slice(0,14);
 }
+const MESES=['','Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 function porMes(arr){
   const m=new Map();
   arr.forEach(d=>{ const dt=String(d.data_abertura||'').slice(0,7); if(!dt)return; m.set(dt,(m.get(dt)||0)+1); });
-  return [...m.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>{ const [y,mo]=k.split('-'); return [`${mo}/${y.slice(2)}`,v,'one']; });
+  return [...m.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v])=>{ const [y,mo]=k.split('-'); return [`${MESES[+mo]||mo}/${y}`,v,'one']; });
 }
+function anosSelecionados(){ return Array.from(document.querySelectorAll('#f-ano-pop input:checked')).map(c=>c.value); }
+function _popAnos(){
+  const anos=[...new Set(DADOS.map(d=>String(d.data_abertura||'').slice(0,4)).filter(x=>/^\d{4}$/.test(x)))].sort((a,b)=>b.localeCompare(a));
+  const pop=document.getElementById('f-ano-pop');
+  pop.innerHTML=anos.length?anos.map(a=>`<label><input type="checkbox" value="${a}" onchange="onAnoChange()">${a}</label>`).join(''):'<div style="color:var(--text-hint);font-size:12px">—</div>';
+}
+function onAnoChange(){ const n=anosSelecionados(); document.getElementById('f-ano-sum').textContent = n.length?(n.length===1?n[0]:n.length+' anos'):'Todos'; calcular(); }
 function barras(id,rows,opts){
   const el=document.getElementById(id); if(!rows.length){ el.innerHTML='<div style="color:var(--text-hint);font-size:12px">Sem dados.</div>'; return; }
   const max=Math.max(...rows.map(r=>r[1]),1);
