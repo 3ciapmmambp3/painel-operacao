@@ -1,10 +1,52 @@
 -- ════════════════════════════════════════════════════════════════════════
 -- 251_srai_ai_listar_tipo_cientificacao.sql
---   srai_ai_listar: o Tipo de Cientificação passa a vir do GAIA (raw do import,
---   aba Cientificação) quando o SRAI ainda não preencheu — antes ficava "—".
---   coalesce(d.tipo_cientificacao, g.raw->>'tipo_cientificacao').
--- Idempotente. Substitui a versão da db/249.
+--   srai_ai_listar / gaia_listar / gaia_fisc_listar:
+--   1) Tipo de Cientificação, código de postagem (rastreamento), data de
+--      postagem (envio do termo) e data de cientificação (conclusão/recebimento)
+--      passam a vir do GAIA (raw do import, aba Cientificação) quando o SRAI
+--      ainda não preencheu — auto-preenchimento. "concluído" = há data de
+--      cientificação. Expõe raw->'cientificacoes' (a aba inteira do ato).
+--   2) Campo "srai": RPM pelo Pelotão (15ª=4/5, 8ª=1, 12ª=2/3); quando o ato
+--      não tem Pelotão, resolve pelo município (vw_municipio_grupamento) —
+--      todos caem em alguma SRAI. (_srai_pel / _srai_do_ato)
+--   3) statement_timeout elevado (bases grandes).
+-- Idempotente. Substitui a versão da db/249 e db/250.
 -- ════════════════════════════════════════════════════════════════════════
+
+-- ── SRAI pela RPM do Pelotão; quando o ato não tem Pelotão, resolve pelo município ──
+create or replace function public._srai_pel(p_pel int) returns text language sql immutable as $$
+  select case when p_pel in (4,5) then 'SRAI-15ª RPM'
+              when p_pel = 1      then 'SRAI-8ª RPM'
+              when p_pel in (2,3) then 'SRAI-12ª RPM'
+              else '— (sem Pelotão)' end;
+$$;
+
+create or replace function public._srai_do_ato(p_grupamentos text[], p_municipio text)
+returns text language plpgsql stable as $$
+declare v_pel int; v_muni text;
+begin
+  -- 1) Pelotão pelo grupamento do próprio ato
+  select (regexp_match(g, '(\d+)\s*º?\s*PEL', 'i'))[1]::int into v_pel
+    from unnest(coalesce(p_grupamentos, '{}'::text[])) g
+   where g ~* 'PEL' limit 1;
+  -- 2) senão, pelo município (todos pertencem a algum Pelotão → alguma SRAI)
+  if v_pel is null then
+    v_muni := upper(btrim(coalesce(p_municipio,'')));
+    if v_muni <> '' then
+      select coalesce(
+               (regexp_match(nullif(btrim(v.pelotao::text),''), '(\d+)'))[1]::int,
+               (regexp_match(v.grupamento_completo, '(\d+)\s*º?\s*PEL', 'i'))[1]::int )
+        into v_pel
+        from public.vw_municipio_grupamento v
+       where translate(v.municipio_upper,'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ','AAAAAEEEEIIIIOOOOOUUUUC')
+           = translate(v_muni,           'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇ','AAAAAEEEEIIIIOOOOOUUUUC')
+       limit 1;
+    end if;
+  end if;
+  return public._srai_pel(v_pel);
+end $$;
+grant execute on function public._srai_pel(int) to anon;
+grant execute on function public._srai_do_ato(text[], text) to anon;
 
 create or replace function public.srai_ai_listar(p_token uuid, p_filtros jsonb default '{}'::jsonb)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -45,8 +87,14 @@ begin
            case when nullif(btrim(g.bem_apreendido),'') is not null then 'Sim' else 'Não' end as bens_apreendidos,
            g.bem_apreendido as bens_descricao,
            g.militares, g.grupamentos, (g.grupamentos)[1] as grupamento,
+           public._srai_do_ato(g.grupamentos, g.municipio) as srai,
            coalesce(d.tipo_cientificacao, g.raw->>'tipo_cientificacao') as tipo_cientificacao,
-           d.codigo_postagem, d.data_postagem, d.data_cientificacao,
+           -- postagem/cientificação: usa o que o SRAI preencheu; senão auto-preenche com o GAIA (aba Cientificação)
+           coalesce(d.codigo_postagem, nullif(g.raw->>'codigo_postagem','')) as codigo_postagem,
+           coalesce(d.data_postagem, nullif(g.raw->>'data_postagem','')::date) as data_postagem,
+           coalesce(d.data_cientificacao, nullif(g.raw->>'data_cientificacao','')::date) as data_cientificacao,
+           g.raw->'cientificacoes' as cientificacoes,   -- toda a aba Cientificação do ato (uma linha por cientificado)
+           g.raw->>'status_cientificacao' as status_cientificacao_gaia,
            d.data_envio_mp, d.situacao, d.penalidade_advertencia, d.obs, d.anexo_link, d.anexo_nome,
            d.preenchido_por_nome, d.preenchido_em, d.notificado_em,
            r.comandante, r.origem_militar, r.data_relatorio as data_relatorio_rel,
@@ -54,7 +102,7 @@ begin
            ( v_meu_gp is not null and exists (
                select 1 from unnest(g.grupamentos) gg
                 where (regexp_match(gg, '(\d+)\D*GP', 'i'))[1]::int = v_meu_gp ) ) as eh_equipe,
-           case when d.data_postagem is not null and d.data_cientificacao is not null
+           case when coalesce(d.data_cientificacao, nullif(g.raw->>'data_cientificacao','')::date) is not null
                 then 'concluido' else 'pendente' end as status
       from public.gaia_atos g
       left join public.srai_auto_dados d on d.num_ai = g.num_ai
@@ -92,7 +140,9 @@ begin
   select * into v_me from public._sessao_militar(p_token);
   if v_me.id is null then raise exception 'Sessão inválida ou expirada.'; end if;
   perform set_config('statement_timeout', '55000', true);
-  return coalesce((select jsonb_agg(to_jsonb(g) order by g.data_abertura desc nulls last, g.num_ai desc)
+  return coalesce((select jsonb_agg(
+                     to_jsonb(g) || jsonb_build_object('srai', public._srai_do_ato(g.grupamentos, g.municipio))
+                     order by g.data_abertura desc nulls last, g.num_ai desc)
                      from public.gaia_atos g), '[]'::jsonb);
 end $$;
 grant execute on function public.gaia_listar(uuid) to anon;
@@ -104,7 +154,9 @@ begin
   select * into v_me from public._sessao_militar(p_token);
   if v_me.id is null then raise exception 'Sessão inválida ou expirada.'; end if;
   perform set_config('statement_timeout', '55000', true);
-  return coalesce((select jsonb_agg(to_jsonb(f) order by f.data_abertura desc nulls last, f.num_ato_fisc desc)
+  return coalesce((select jsonb_agg(
+                     to_jsonb(f) || jsonb_build_object('srai', public._srai_do_ato(f.grupamentos, f.municipio))
+                     order by f.data_abertura desc nulls last, f.num_ato_fisc desc)
                      from public.gaia_fiscalizacoes f), '[]'::jsonb);
 end $$;
 grant execute on function public.gaia_fisc_listar(uuid) to anon;
