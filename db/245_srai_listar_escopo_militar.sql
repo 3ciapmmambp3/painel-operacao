@@ -20,7 +20,8 @@ create or replace function public.srai_listar(p_token uuid, p_filtros jsonb defa
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_me     record;
-  v_out    jsonb;
+  v_rows   jsonb;
+  v_tot    int := 0; v_conc int := 0; v_pend int := 0;
   v_status text := nullif(p_filtros->>'status','');
   v_grup   text := nullif(p_filtros->>'grupamento','');
   v_ano    int  := nullif(p_filtros->>'ano','')::int;
@@ -68,20 +69,17 @@ begin
             or coalesce(s.numero_ato,'')  ilike '%'||v_busca||'%')
   ),
   vis as ( select * from base where v_gestor or eh_minha or eh_equipe )
-  select jsonb_build_object(
-    'ok', true,
-    'gestor', v_gestor,
-    'rows', coalesce(
-      (select jsonb_agg(to_jsonb(t) order by t.data_relatorio desc nulls last, t.numero_auto)
-         from (select * from vis where (v_status is null or status = v_status)) t),
-      '[]'::jsonb),
-    'kpis', jsonb_build_object(
-      'total',      (select count(*) from vis),
-      'concluidos', (select count(*) from vis where status =  'concluido'),
-      'pendentes',  (select count(*) from vis where status <> 'concluido'))
-  ) into v_out;
+  select
+    coalesce(jsonb_agg(to_jsonb(t) order by t.data_relatorio desc nulls last, t.numero_auto)
+             filter (where v_status is null or t.status = v_status), '[]'::jsonb),
+    count(*)::int,
+    (count(*) filter (where t.status =  'concluido'))::int,
+    (count(*) filter (where t.status <> 'concluido'))::int
+  into v_rows, v_tot, v_conc, v_pend
+  from vis t;
 
-  return v_out;
+  return jsonb_build_object('ok', true, 'gestor', v_gestor, 'rows', v_rows,
+    'kpis', jsonb_build_object('total', v_tot, 'concluidos', v_conc, 'pendentes', v_pend));
 end $$;
 
 grant execute on function public.srai_listar(uuid, jsonb) to anon;
