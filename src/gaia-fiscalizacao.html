@@ -95,7 +95,10 @@
 </head>
 <body>
 <header class="header">
-  <div class="header-left"></div>
+  <div class="header-left">
+    <div class="header-shields"><img src="assets/escudo-cpe.png" alt="CPE" onerror="this.style.display='none'"><img src="assets/escudo-pmmg.png" alt="PMMG" onerror="this.style.display='none'"><img src="assets/brasao-bpmmamb.png" alt="BPM MAMB" onerror="this.style.display='none'"></div><div class="header-div"></div>
+    <div class="header-title"><div class="header-kicker">CPE · BPM MAmb · 3ª Cia PM MAmb</div><h1>GAIA · FISCALIZAÇÃO</h1><p>Autos de Infração e Fiscalização · Dashboard</p></div>
+  </div>
   <div class="header-right">
     <div id="user-info" style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer;padding:5px 10px;border:1px solid var(--border);border-radius:5px;" onclick="window.location.href='perfil.html'" title="Meu Perfil">
       <span id="user-avatar" style="width:22px;height:22px;border-radius:50%;background:var(--gold);color:#1a1000;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">?</span>
@@ -107,7 +110,6 @@
 </header>
 <div id="topnav"></div>
 <div class="wrap" id="app" style="display:none">
-  <h1>GAIA · Fiscalização</h1>
   <div class="scope" id="scope-txt">Autos de Infração e Fiscalização da <b>3ª Cia PM MAmb</b> — importados do GAIA, atribuídos aos militares da Cia. <span id="ultima-imp" style="color:var(--gold-light)"></span></div>
 
   <div class="bar">
@@ -563,26 +565,39 @@ async function salvarUfemgAno(ano){
   }catch(e){ st.textContent='❌ Erro: '+e.message; }
 }
 
-function gerarPDF(){
+// cabeçalho institucional padrão do PDF (escudos + CPE/BPM/3ªCia + título + linha dourada). Devolve o Y inicial do conteúdo.
+function _pdfImg(src){ return new Promise(res=>{ const im=new Image(); im.onload=()=>{try{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);res({u:c.toDataURL('image/png'),w:im.naturalWidth,h:im.naturalHeight});}catch(e){res(null);}}; im.onerror=()=>res(null); im.src=src; }); }
+async function _pdfCab(doc,pageW,M,titulo,sub,cor){
+  const OURO=cor.OURO, MUTED=cor.MUTED;
+  const [iE,iD]=await Promise.all([_pdfImg('assets/escudo-cpe.png'),_pdfImg('assets/brasao-bpmmamb.png')]);
+  const bh=18;
+  if(iE) doc.addImage(iE.u,'PNG',M,10,bh*(iE.w/iE.h),bh);
+  if(iD){ const w=bh*(iD.w/iD.h); doc.addImage(iD.u,'PNG',pageW-M-w,10,w,bh); }
+  doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(30,24,14);
+  doc.text('Comando de Policiamento Especializado', pageW/2, 13, {align:'center'});
+  doc.text('Batalhão de Polícia Militar de Meio Ambiente', pageW/2, 17.5, {align:'center'});
+  doc.text('3ª Companhia de Polícia Militar de Meio Ambiente', pageW/2, 22, {align:'center'});
+  doc.setFontSize(16); doc.setTextColor(20,16,8); doc.text(titulo, pageW/2, 30, {align:'center'});
+  doc.setDrawColor(...OURO); doc.setLineWidth(0.7); doc.line(M,33,pageW-M,33);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(sub, pageW/2, 38, {align:'center'});
+  return 46;
+}
+async function gerarPDF(){
   if(!window.jspdf){ toast('PDF indisponível (sem conexão?).',true); return; }
   const { jsPDF }=window.jspdf;
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
   const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
-  const M=14, ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+  const M=14, OURO=[155,138,92], ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
   const arr=filtrados(); const rsOn=Object.keys(RATES||{}).length>0; const _s=s=>String(s==null?'':s);
-  doc.setFillColor(...ESCURO); doc.rect(0,0,pageW,20,'F');
-  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...OUROC);
-  doc.text('GAIA · Autos de Infração — 3ª Cia PM MAmb', M, 9);
-  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(200,190,160);
-  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual)`, M, 15);
-  let y=28;
-  const garantir=h=>{ if(y+h>pageH-14){ doc.addPage(); y=20; } };
+  const y0=await _pdfCab(doc,pageW,M,'GAIA · AUTOS DE INFRAÇÃO',`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual)`,{OURO,MUTED});
+  let y=y0;
+  const garantir=h=>{ if(y+h>pageH-14){ doc.addPage(); y=22; } };
   const tabela=(titulo,head,body)=>{ if(!body.length) return; garantir(16);
     doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...MUTED); doc.text(_s(titulo).toUpperCase(), M, y);
     doc.autoTable({ startY:y+3, head:[head], body, theme:'striped',
       styles:{fontSize:7.5,cellPadding:2,textColor:TXT,lineColor:LINHA,lineWidth:0.1,overflow:'linebreak'},
       headStyles:{fillColor:ESCURO,textColor:OUROC,fontStyle:'bold',fontSize:7.5},
-      alternateRowStyles:{fillColor:[247,244,235]}, margin:{top:20,bottom:14,left:M,right:M} });
+      alternateRowStyles:{fillColor:[247,244,235]}, margin:{top:22,bottom:14,left:M,right:M} });
     y=doc.lastAutoTable.finalY+8; };
   const conc=arr.filter(_conc).length, vU=arr.reduce((s,d)=>s+(+d.valor_multa_simples_ufemg||0),0), vRS=arr.reduce((s,d)=>s+_rsAto(d),0);
   tabela('Resumo', ['Indicador','Valor'], [

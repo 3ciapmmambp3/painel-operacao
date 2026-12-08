@@ -814,29 +814,42 @@ async function sincronizar(){
 
 /* ─── Exportar Excel ─── */
 function _srai(d){ if(d.srai) return d.srai; const g=d.grupamento||(d.grupamentos&&d.grupamentos[0])||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
-function gerarPDF(){
+// cabeçalho institucional padrão do PDF (escudos + CPE/BPM/3ªCia + título + linha dourada). Devolve o Y inicial do conteúdo.
+function _pdfImg(src){ return new Promise(res=>{ const im=new Image(); im.onload=()=>{try{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;c.getContext('2d').drawImage(im,0,0);res({u:c.toDataURL('image/png'),w:im.naturalWidth,h:im.naturalHeight});}catch(e){res(null);}}; im.onerror=()=>res(null); im.src=src; }); }
+async function _pdfCab(doc,pageW,M,titulo,sub,cor){
+  const OURO=cor.OURO, MUTED=cor.MUTED;
+  const [iE,iD]=await Promise.all([_pdfImg('assets/escudo-cpe.png'),_pdfImg('assets/brasao-bpmmamb.png')]);
+  const bh=18;
+  if(iE) doc.addImage(iE.u,'PNG',M,10,bh*(iE.w/iE.h),bh);
+  if(iD){ const w=bh*(iD.w/iD.h); doc.addImage(iD.u,'PNG',pageW-M-w,10,w,bh); }
+  doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(30,24,14);
+  doc.text('Comando de Policiamento Especializado', pageW/2, 13, {align:'center'});
+  doc.text('Batalhão de Polícia Militar de Meio Ambiente', pageW/2, 17.5, {align:'center'});
+  doc.text('3ª Companhia de Polícia Militar de Meio Ambiente', pageW/2, 22, {align:'center'});
+  doc.setFontSize(16); doc.setTextColor(20,16,8); doc.text(titulo, pageW/2, 30, {align:'center'});
+  doc.setDrawColor(...OURO); doc.setLineWidth(0.7); doc.line(M,33,pageW-M,33);
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text(sub, pageW/2, 38, {align:'center'});
+  return 46;
+}
+async function gerarPDF(){
   if(!window.jspdf){ toast('PDF indisponível (sem conexão?).',true); return; }
   const arr=filtrados();
   if(!arr.length){ toast('Nada para gerar com os filtros atuais.', true); return; }
   const { jsPDF }=window.jspdf;
   const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
   const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
-  const M=12, ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+  const M=12, OURO=[155,138,92], ESCURO=[26,16,0], OUROC=[212,185,104], TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
   const s=x=>String(x==null?'':x), fN=n=>(n||0).toLocaleString('pt-BR'), cnt=(a,f)=>{const m=new Map();a.forEach(d=>{const k=f(d)||'—';m.set(k,(m.get(k)||0)+1);});return [...m.entries()].sort((x,y)=>y[1]-x[1]);};
-  doc.setFillColor(...ESCURO); doc.rect(0,0,pageW,18,'F');
-  doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...OUROC);
-  doc.text('Controle de Autos de Infração — SRAI · 3ª Cia PM MAmb', M, 8);
-  doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(200,190,160);
   const conc=arr.filter(d=>d.status==='concluido').length;
-  doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual) · ${conc} concluídos · ${arr.length-conc} pendentes`, M, 14);
-  let y=26;
-  const garantir=h=>{ if(y+h>pageH-12){ doc.addPage(); y=18; } };
+  const y0=await _pdfCab(doc,pageW,M,'CONTROLE DE AUTOS DE INFRAÇÃO — SRAI',`Gerado em ${new Date().toLocaleString('pt-BR')} · ${arr.length} autos (filtro atual) · ${conc} concluídos · ${arr.length-conc} pendentes`,{OURO,MUTED});
+  let y=y0;
+  const garantir=h=>{ if(y+h>pageH-12){ doc.addPage(); y=22; } };
   const tabela=(titulo,head,body,colStyles)=>{ if(!body.length) return; garantir(14);
     doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(...MUTED); doc.text(s(titulo).toUpperCase(), M, y);
     doc.autoTable({ startY:y+2, head:[head], body, theme:'striped',
       styles:{fontSize:7,cellPadding:1.6,textColor:TXT,lineColor:LINHA,lineWidth:0.1,overflow:'linebreak'},
       headStyles:{fillColor:ESCURO,textColor:OUROC,fontStyle:'bold',fontSize:7},
-      alternateRowStyles:{fillColor:[247,244,235]}, columnStyles:colStyles||{}, margin:{top:18,bottom:12,left:M,right:M} });
+      alternateRowStyles:{fillColor:[247,244,235]}, columnStyles:colStyles||{}, margin:{top:22,bottom:12,left:M,right:M} });
     y=doc.lastAutoTable.finalY+7; };
   tabela('Por SRAI', ['SRAI','Qtd'], cnt(arr,_srai).map(([k,v])=>[s(k),fN(v)]));
   tabela('Por Tipo de Cientificação', ['Tipo','Qtd'], cnt(arr,d=>d.tipo_cientificacao||'—').map(([k,v])=>[s(k),fN(v)]));
