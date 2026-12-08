@@ -215,23 +215,30 @@ async function boot(){
   await carregar();
 }
 
+const _CK='gaiaFiscCache_v1';
+function _render(){
+  const mils=new Map(), ags=new Set(), muns=new Set();
+  DADOS.forEach(d=>{ (d.militares||[]).forEach(m=>mils.set(m.matricula||m.nome, m.nome)); if(d.agenda) ags.add(d.agenda); if(d.municipio) muns.add(d.municipio); });
+  const milOpts='<option value="">Todos</option>'+[...mils.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${_e(k)}">${_e(v)}</option>`).join('');
+  const fmS=document.getElementById('f-mil').value, tmS=document.getElementById('t-mil').value;
+  document.getElementById('f-mil').innerHTML=milOpts; document.getElementById('f-mil').value=fmS;
+  document.getElementById('t-mil').innerHTML=milOpts; document.getElementById('t-mil').value=tmS;
+  const agEl=document.getElementById('f-agenda'), agS=agEl.value; agEl.innerHTML='<option value="">Todas</option>'+[...ags].sort().map(a=>`<option>${_e(a)}</option>`).join(''); agEl.value=agS;
+  const muEl=document.getElementById('f-muni'), muS=muEl.value; muEl.innerHTML='<option value="">Todos</option>'+[...muns].sort().map(a=>`<option>${_e(a)}</option>`).join(''); muEl.value=muS;
+  _popAnos();
+  calcular();
+}
 async function carregar(){
+  try{ const c=JSON.parse(sessionStorage.getItem(_CK)||'null'); if(c&&Array.isArray(c.rows)&&c.rows.length){ DADOS=c.rows; _render(); } }catch(e){}
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})});
     const j=await r.json();
     if(!r.ok) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS=Array.isArray(j)?j:[];
-    const mils=new Map(), ags=new Set(), muns=new Set();
-    DADOS.forEach(d=>{ (d.militares||[]).forEach(m=>mils.set(m.matricula||m.nome, m.nome)); if(d.agenda) ags.add(d.agenda); if(d.municipio) muns.add(d.municipio); });
-    const milOpts='<option value="">Todos</option>'+[...mils.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${_e(k)}">${_e(v)}</option>`).join('');
-    document.getElementById('f-mil').innerHTML=milOpts;
-    document.getElementById('t-mil').innerHTML=milOpts;
-    document.getElementById('f-agenda').innerHTML='<option value="">Todas</option>'+[...ags].sort().map(a=>`<option>${_e(a)}</option>`).join('');
-    document.getElementById('f-muni').innerHTML='<option value="">Todos</option>'+[...muns].sort().map(a=>`<option>${_e(a)}</option>`).join('');
-    _popAnos();
-    calcular();
+    try{ sessionStorage.setItem(_CK, JSON.stringify({ts:Date.now(),rows:DADOS})); }catch(e){ try{ sessionStorage.removeItem(_CK); }catch(_){ } }
+    _render();
     _ultimaImp();
-  }catch(e){ document.getElementById('kpis').innerHTML=`<div class="empty">Erro ao carregar: ${_e(e.message)}</div>`; }
+  }catch(e){ if(!DADOS.length) document.getElementById('kpis').innerHTML=`<div class="empty">Erro ao carregar: ${_e(e.message)}</div>`; }
 }
 async function _ultimaImp(){
   try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_ultima_importacao`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}); const j=await r.json(); const t=j&&j.ultima; const el=document.getElementById('ultima-imp'); if(el) el.textContent = t?('· Última importação do GAIA: '+new Date(t).toLocaleString('pt-BR')):''; }catch(e){}
