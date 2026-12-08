@@ -54,6 +54,14 @@
   .rowb .seg.one{background:linear-gradient(90deg,var(--gold),var(--gold-light))}
   .rowb .vv{width:94px;min-width:94px;text-align:right;color:var(--text-muted);font-variant-numeric:tabular-nums}
   .leg{font-size:11px;color:var(--text-hint);margin-top:6px}
+  .rowb.clk{cursor:pointer;border-radius:6px;padding:1px 3px;margin-left:-3px;margin-right:-3px}
+  .rowb.clk:hover{background:rgba(212,185,104,.10)}
+  .rowb.clk.active{background:rgba(212,185,104,.18)}
+  .rowb.clk.active .nm{color:var(--gold);font-weight:700}
+  .cfiltro{display:flex;gap:9px;align-items:center;flex-wrap:wrap;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:9px 12px;margin-bottom:10px}
+  .cfiltro .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.4px;color:var(--gold);font-weight:700}
+  .cfiltro select,.cfiltro input{background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:7px 10px;color:var(--text-white);font-size:12.5px;outline:none}
+  .cfiltro select:focus,.cfiltro input:focus{border-color:var(--gold)}
   /* "Por Grupamento": nomes longos aparecem inteiros (quebram em linhas) */
   #c-grup .rowb{align-items:flex-start}
   #c-grup .nm{white-space:normal;overflow:visible;text-overflow:clip;width:210px;min-width:210px;line-height:1.25;font-size:11px}
@@ -147,6 +155,20 @@
 
   <div class="card" style="margin-bottom:16px"><h3>Ranking por Militar</h3><div id="c-autuado"></div></div>
 
+  <div class="cfiltro">
+    <span class="lbl">Tabela ↓</span>
+    <input id="t-ato" placeholder="Ato Fisc.…" oninput="debTab()" style="width:150px">
+    <input id="t-ai" placeholder="Auto (AI)…" oninput="debTab()" style="width:140px">
+    <span class="lbl">Grupamento</span>
+    <select id="t-grup" onchange="atualizarTabela()"><option value="">Todos</option></select>
+    <span class="lbl">Militar</span>
+    <select id="t-mil" onchange="atualizarTabela()"><option value="">Todos</option></select>
+    <span class="lbl">Situação</span>
+    <select id="t-sit" onchange="atualizarTabela()"><option value="">Todas</option><option>Concluído</option><option>Em Andamento</option></select>
+    <button class="btn gold" onclick="exportarTabela()">📊 Exportar tabela (Excel)</button>
+    <span id="t-cont" style="font-size:12px;color:var(--text-muted)"></span>
+  </div>
+
   <div class="tblwrap">
     <table><thead><tr>
       <th>Auto (AI)</th><th>Ato Fisc.</th><th>Data</th><th>Município</th><th>Autuado</th><th>Militar(es)</th><th>Agenda</th><th>UFEMG</th><th>Situação</th>
@@ -230,9 +252,10 @@ async function boot(){
   if(!podeGaia(sessao)){ document.querySelectorAll('[data-gest]').forEach(el=>el.style.display='none'); }  // sem botões de alterar
   await carregarUfemg();
   // grupamentos
-  const selG=document.getElementById('f-grup');
+  const selG=document.getElementById('f-grup'), selTG=document.getElementById('t-grup');
   (typeof GRUPAMENTOS_PADRAO!=='undefined'?GRUPAMENTOS_PADRAO:[]).filter(g=>g!=='ADM').forEach(g=>{
-    selG.insertAdjacentHTML('beforeend',`<option value="${_e(g)}">${_e(typeof grupLabelCurto==='function'?grupLabelCurto(g):g)}</option>`);
+    const op=`<option value="${_e(g)}">${_e(typeof grupLabelCurto==='function'?grupLabelCurto(g):g)}</option>`;
+    selG.insertAdjacentHTML('beforeend',op); selTG.insertAdjacentHTML('beforeend',op);
   });
   await carregarEfetivo();
   await carregar();
@@ -267,7 +290,8 @@ async function carregar(){
     // popula filtros militar / agenda / tipo
     const mils=new Map(), ags=new Set(), tps=new Set();
     DADOS.forEach(d=>{ (d.militares||[]).forEach(m=>mils.set(m.matricula||m.nome, m.nome)); if(d.agenda) ags.add(d.agenda); if(d.tipo_demanda) tps.add(d.tipo_demanda); });
-    const selM=document.getElementById('f-mil'); selM.innerHTML='<option value="">Todos</option>'+[...mils.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${_e(k)}">${_e(v)}</option>`).join('');
+    const milOpts='<option value="">Todos</option>'+[...mils.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([k,v])=>`<option value="${_e(k)}">${_e(v)}</option>`).join('');
+    document.getElementById('f-mil').innerHTML=milOpts; document.getElementById('t-mil').innerHTML=milOpts;
     const selA=document.getElementById('f-agenda'); selA.innerHTML='<option value="">Todas</option>'+[...ags].sort().map(a=>`<option>${_e(a)}</option>`).join('');
     const selT=document.getElementById('f-tipo'); selT.innerHTML='<option value="">Todas</option>'+[...tps].sort().map(a=>`<option>${_e(a)}</option>`).join('');
     _popAnos();
@@ -288,7 +312,11 @@ function filtrados(){
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
   const anos=anosSelecionados();
   return DADOS.filter(d=>{
-    if(grp && !(d.grupamentos||[]).includes(grp)) return false;
+    if(CF.srai && _srai(d)!==CF.srai) return false;
+    if(CF.cien && _cienLbl(d)!==CF.cien) return false;
+    if(CF.op   && (d.nome_operacao||d.operacao_vinculada||'—')!==CF.op) return false;
+    if(CF.pen  && _penalidade(d)!==CF.pen) return false;
+    if(grp && !_grupMatch(grp, d.grupamentos)) return false;
     if(mil && !(d.militares||[]).some(m=>(m.matricula||m.nome)===mil)) return false;
     if(sit && d.situacao_fiscalizacao!==sit) return false;
     if(ag && d.agenda!==ag) return false;
@@ -310,6 +338,23 @@ function filtrados(){
 const _conc=d=>/conclu/i.test(d.situacao_fiscalizacao||'');
 function _srai(d){ if(d.srai) return d.srai; const g=(d.grupamentos&&d.grupamentos[0])||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
 function _tipoCien(d){ return (d.raw&&d.raw.tipo_cientificacao)||'—'; }
+function _cienLbl(d){ const t=String((d.raw&&d.raw.tipo_cientificacao)||'').trim(); if(!t) return '—';
+  if(/IMEDIAT/i.test(t)) return 'Imediata'; if(/TERMO/i.test(t)) return 'Termo de ofício';
+  if(/ELETR/i.test(t)) return 'Eletrônica'; if(/EDITAL|PUBLICA/i.test(t)) return 'Edital'; return t; }
+// filtros por clique em card (dimensões sem <select> próprio)
+const CF={srai:'',cien:'',op:'',pen:''};
+// casa ato × grupamento: Pelotão ("1 PEL / …") pega todos os GP do pelotão; GP pega só aquele GP
+function _pelN(s){ return (String(s||'').match(/(\d+)\s*º?\s*PEL/i)||[])[1]||''; }
+function _gpN(s){  return (String(s||'').match(/(\d+)\s*º?\s*GP/i)||[])[1]||''; }
+function _grupMatch(sel, grups){
+  if(!sel) return true; grups=grups||[];
+  const sGp=_gpN(sel), sPel=_pelN(sel);
+  return grups.some(g=>{
+    if(sGp)  return _gpN(g)===sGp && _pelN(g)===sPel;
+    if(sPel) return _pelN(g)===sPel;
+    return String(g).toUpperCase().includes(String(sel).toUpperCase());
+  });
+}
 function _penalidade(d){
   if((+d.valor_multa_simples_ufemg||0)>0) return 'Multa Simples';
   if((+d.valor_multa_diaria_ufemg||0)>0) return 'Multa Diária';
@@ -332,12 +377,12 @@ function calcular(){
     kpi('Autuados distintos', fmtN(autuados.size))
   ].join('');
   // por SRAI (pela RPM do Pelotão) e por tipo de cientificação
-  barras('c-srai', agrupar(arr,d=>_srai(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]),{simple:true});
-  barras('c-cien', agrupar(arr,d=>_tipoCien(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,12),{simple:true});
+  barras('c-srai', agrupar(arr,d=>_srai(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]),{filterKey:'srai',active:CF.srai});
+  barras('c-cien', agrupar(arr,d=>_cienLbl(d)).map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,12),{filterKey:'cien',active:CF.cien});
   // situação
-  barras('c-sit',[['Concluído',conc,'c'],['Em Andamento',and,'a']],{simple:true});
+  barras('c-sit',[['Concluído',conc,'c'],['Em Andamento',and,'a']],{filterKey:'sit',active:document.getElementById('f-sit').value});
   // tipo de demanda
-  barras('c-tipo', agrupar(arr,d=>d.tipo_demanda||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,10),{simple:true});
+  barras('c-tipo', agrupar(arr,d=>d.tipo_demanda||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,10),{filterKey:'tipo',active:document.getElementById('f-tipo').value});
   // por militar (stacked)
   stacked('c-mil', porChave(arr, d=>(d.militares||[]).map(m=>m.nome)) );
   // por grupamento (nome completo, ex.: "1 GP / 4 PEL / 3 Cia PM MAmb / Teofilo Otoni")
@@ -345,19 +390,19 @@ function calcular(){
   // por mês
   barras('c-mes', porMes(arr),{simple:true});
   // por agenda
-  barras('c-agenda', agrupar(arr,d=>d.agenda||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]),{simple:true});
+  barras('c-agenda', agrupar(arr,d=>d.agenda||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]),{filterKey:'agenda',active:document.getElementById('f-agenda').value});
   // por operação
-  barras('c-op', agrupar(arr,d=>d.nome_operacao||d.operacao_vinculada||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,12),{simple:true});
+  barras('c-op', agrupar(arr,d=>d.nome_operacao||d.operacao_vinculada||'—').map(([k,v])=>[k,v.length,'one']).sort((a,b)=>b[1]-a[1]).slice(0,12),{filterKey:'op',active:CF.op});
   // por penalidade (multa simples / diária / advertência)
   const _pen=new Map();
   arr.forEach(d=>{ const k=_penalidade(d); _pen.set(k,(_pen.get(k)||0)+1); });
-  barras('c-pen',[..._pen.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,'one']),{simple:true});
+  barras('c-pen',[..._pen.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,'one']),{filterKey:'pen',active:CF.pen});
   // ranking: militares que mais fazem autos de infração (conta por militar)
   const _mrk=new Map();
   arr.forEach(d=>{ (d.militares||[]).forEach(m=>{ const k=m.nome||m.matricula||'—'; _mrk.set(k,(_mrk.get(k)||0)+1); }); });
   const mrk=[..._mrk.entries()].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[k,v,'one']);
   barras('c-autuado', mrk, {simple:true});
-  PAGINA=1; tabela(arr);
+  PAGINA=1; atualizarTabela();
 }
 function kpi(l,v,sub){ return `<div class="kpi"><div class="lbl">${l}</div><div class="val">${v}</div>${sub?`<div class="sub">${sub}</div>`:''}</div>`; }
 function agrupar(arr,fn){ const m=new Map(); arr.forEach(d=>{ const k=fn(d)||'—'; (m.get(k)||m.set(k,[]).get(k)).push(d); }); return [...m.entries()]; }
@@ -380,10 +425,22 @@ function _popAnos(){
   pop.innerHTML=anos.length?anos.map(a=>`<label><input type="checkbox" value="${a}" onchange="onAnoChange()">${a}</label>`).join(''):'<div style="color:var(--text-hint);font-size:12px">—</div>';
 }
 function onAnoChange(){ const n=anosSelecionados(); document.getElementById('f-ano-sum').textContent = n.length?(n.length===1?n[0]:n.length+' anos'):'Todos'; calcular(); }
-function barras(id,rows,opts){
-  const el=document.getElementById(id); if(!rows.length){ el.innerHTML='<div style="color:var(--text-hint);font-size:12px">Sem dados.</div>'; return; }
-  const max=Math.max(...rows.map(r=>r[1]),1);
-  el.innerHTML=rows.map(([nm,v,cls])=>`<div class="rowb"><span class="nm" title="${_e(nm)}">${_e(nm)}</span><span class="track"><span class="seg ${cls||'one'}" style="width:${Math.round(v/max*100)}%"></span></span><span class="vv">${fmtN(v)}</span></div>`).join('');
+function barras(id,rows,opts){ opts=opts||{};
+  const el=document.getElementById(id); if(!el) return; if(!rows.length){ el.innerHTML='<div style="color:var(--text-hint);font-size:12px">Sem dados.</div>'; return; }
+  const max=Math.max(...rows.map(r=>r[1]),1); const fk=opts.filterKey, act=opts.active||'';
+  el.innerHTML=rows.map(([nm,v,cls])=>{
+    const bar=`<span class="nm" title="${_e(nm)}">${_e(nm)}</span><span class="track"><span class="seg ${cls||'one'}" style="width:${Math.round(v/max*100)}%"></span></span><span class="vv">${fmtN(v)}</span>`;
+    if(!fk) return `<div class="rowb">${bar}</div>`;
+    const on=String(nm)===String(act)?' active':'';
+    return `<div class="rowb clk${on}" data-k="${_e(nm)}" onclick="cardFilter('${fk}', this.dataset.k)">${bar}</div>`;
+  }).join('');
+}
+// clique em barra = filtro. sit/agenda/tipo sincronizam o <select>; as demais usam CF.
+function cardFilter(kind,val){
+  val=(val==null?'':String(val)); const tgl=cur=>(cur===val?'':val);
+  if(kind in CF){ CF[kind]=tgl(CF[kind]); calcular(); return; }
+  const map={sit:'f-sit',agenda:'f-agenda',tipo:'f-tipo'};
+  if(map[kind]){ const s=document.getElementById(map[kind]); s.value=tgl(s.value); calcular(); }
 }
 function stacked(id,rows){
   const el=document.getElementById(id); if(!rows.length){ el.innerHTML='<div style="color:var(--text-hint);font-size:12px">Sem dados.</div>'; return; }
@@ -396,8 +453,33 @@ function barrasVal(id,rows){
   el.innerHTML=rows.map(([nm,v,rsv])=>`<div class="rowb"><span class="nm" title="${_e(nm)}">${_e(nm)}</span><span class="track"><span class="seg one" style="width:${Math.round(v/max*100)}%"></span></span><span class="vv" title="${rsv?fmtRS(rsv):''}">${fmtN(Math.round(v))}</span></div>`).join('');
 }
 
+// filtros dedicados da TABELA (sobre o conjunto já filtrado globalmente)
+function tabelaFiltrada(){
+  const arr=filtrados();
+  const ato=(document.getElementById('t-ato').value||'').trim().toLowerCase(), atoD=ato.replace(/\D/g,'');
+  const aiq=(document.getElementById('t-ai').value||'').trim().toLowerCase(), aiD=aiq.replace(/\D/g,'');
+  const grp=document.getElementById('t-grup').value, mil=document.getElementById('t-mil').value, sit=document.getElementById('t-sit').value;
+  return arr.filter(d=>{
+    if(ato){ const s=String(d.num_ato_fisc||'').toLowerCase(), g=String(d.num_ato_fisc||'').replace(/\D/g,''); if(!(s.includes(ato)||(atoD&&g.includes(atoD)))) return false; }
+    if(aiq){ const s=String(d.num_ai||'').toLowerCase(), g=String(d.num_ai||'').replace(/\D/g,''); if(!(s.includes(aiq)||(aiD&&g.includes(aiD)))) return false; }
+    if(grp && !_grupMatch(grp, d.grupamentos)) return false;
+    if(mil && !(d.militares||[]).some(m=>(m.matricula||m.nome)===mil)) return false;
+    if(sit){ const c=_conc(d); if((sit==='Concluído'&&!c)||(sit==='Em Andamento'&&c)) return false; }
+    return true;
+  });
+}
+let _debTT=null; function debTab(){ clearTimeout(_debTT); _debTT=setTimeout(atualizarTabela,250); }
+function atualizarTabela(){ PAGINA=1; tabela(tabelaFiltrada()); }
+function exportarTabela(){
+  const arr=tabelaFiltrada();
+  if(!arr.length){ toast('Nada para exportar com os filtros atuais.',true); return; }
+  const linhas=arr.map(d=>({'Auto (AI)':d.num_ai||'','Ato Fisc.':d.num_ato_fisc||'','Data':_dBR(d.data_abertura),'Município':d.municipio||'','Autuado':d.fiscalizado||'','Militar(es)':(d.militares||[]).map(m=>m.nome).join(' | '),'Agenda':d.agenda||'','UFEMG':+d.valor_multa_simples_ufemg||0,'Situação':d.situacao_fiscalizacao||(_conc(d)?'Concluído':'Em Andamento')}));
+  const ws=XLSX.utils.json_to_sheet(linhas); const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Autos (tabela)');
+  XLSX.writeFile(wb,`GAIA_Autos_tabela_${new Date().toISOString().slice(0,10)}.xlsx`);
+}
 function tabela(arr){
   const tb=document.getElementById('tbody'), pg=document.getElementById('pager');
+  const cont=document.getElementById('t-cont'); if(cont) cont.textContent=`${fmtN(arr.length)} auto(s)`;
   if(!arr.length){ tb.innerHTML='<tr><td colspan="9" class="empty">Nenhum ato. Clique em <b>Importar do GAIA</b>.</td></tr>'; pg.style.display='none'; return; }
   const totPg=Math.ceil(arr.length/POR_PAG); if(PAGINA>totPg)PAGINA=totPg; if(PAGINA<1)PAGINA=1;
   const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
@@ -417,7 +499,7 @@ function tabela(arr){
     </tr>`;
   }).join('');
   pg.style.display=totPg>1?'flex':'none';
-  pg.innerHTML=`<button class="btn" onclick="PAGINA--;tabela(filtrados())" ${PAGINA<=1?'disabled':''}>←</button><span style="font-size:12px;color:var(--text-muted)">Pág ${PAGINA}/${totPg} · ${fmtN(arr.length)} atos</span><button class="btn" onclick="PAGINA++;tabela(filtrados())" ${PAGINA>=totPg?'disabled':''}>→</button>`;
+  pg.innerHTML=`<button class="btn" onclick="PAGINA--;tabela(tabelaFiltrada())" ${PAGINA<=1?'disabled':''}>←</button><span style="font-size:12px;color:var(--text-muted)">Pág ${PAGINA}/${totPg} · ${fmtN(arr.length)} atos</span><button class="btn" onclick="PAGINA++;tabela(tabelaFiltrada())" ${PAGINA>=totPg?'disabled':''}>→</button>`;
 }
 function _soNome(s){ if(!s) return ''; return String(s).split('|')[0].trim(); }
 
@@ -513,7 +595,7 @@ function gerarPDF(){
   ]);
   const chartTab=(titulo,keyFn,lim)=>{ let m=agrupar(arr,keyFn).map(([k,v])=>[k,v.length]).sort((a,b)=>b[1]-a[1]); if(lim) m=m.slice(0,lim); tabela(titulo,['Item','Qtd'], m.map(([k,v])=>[_s(k), fmtN(v)])); };
   chartTab('Por SRAI', d=>_srai(d));
-  chartTab('Por Tipo de Cientificação', d=>_tipoCien(d));
+  chartTab('Por Tipo de Cientificação', d=>_cienLbl(d));
   chartTab('Por Penalidade', d=>_penalidade(d));
   chartTab('Por Tipo de Demanda', d=>d.tipo_demanda||'—', 15);
   chartTab('Por Agenda', d=>d.agenda||'—');
