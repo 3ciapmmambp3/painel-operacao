@@ -267,7 +267,7 @@
       <label>Arquivo de postagem / cientificação <span style="font-weight:400;text-transform:none;color:var(--text-hint)">(PDF ou imagem)</span></label>
       <div id="anexo-atual" style="margin-bottom:7px"></div>
       <input type="file" id="e-anexo" accept=".pdf,image/*,.png,.jpg,.jpeg" onchange="onAnexoSel()">
-      <div class="hint">O militar baixa este arquivo pelo aviso do Meu Dia para anexar no GAIA/ecossistemas. Fica no Storage (não ocupa o banco).</div>
+      <div class="hint">O militar baixa este arquivo pelo aviso do Meu Dia para anexar no GAIA/ecossistemas. Fica no <b>Drive</b> da conta painel3cia (não ocupa o banco).</div>
       <div class="hint" id="anexo-status"></div>
     </div>
     <div class="fld">
@@ -335,7 +335,12 @@ const sessao = sessaoLer();
 if(!sessao){ sessionStorage.setItem('painel_next','srai.html'); location.href='index.html'; }
 
 const H = { apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' };
-const STORAGE_URL=`${SB_AUTH_URL}/storage/v1`, BUCKET_ANEXOS='anexos', SIGN_TTL=315360000; // ~10 anos
+const STORAGE_URL=`${SB_AUTH_URL}/storage/v1`, BUCKET_ANEXOS='anexos', SIGN_TTL=315360000; // ~10 anos (fallback)
+// Anexo no Google Drive (conta painel3cia@gmail.com) via Web App dedicado.
+// Publique o apps-script/anexo-srai-drive.gs e cole aqui a URL /exec:
+const SRAI_ANEXO_URL = '';            // ex.: 'https://script.google.com/macros/s/AKfyc.../exec'
+const SRAI_ANEXO_SECRET = '';         // opcional: só se definir SEGREDO no .gs
+function _fileB64(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]||''); r.onerror=rej; r.readAsDataURL(file); }); }
 const _e = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const _dBR = iso => { if(!iso) return '—'; const s=String(iso).slice(0,10); const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; };
 
@@ -749,6 +754,20 @@ function onBens(){ document.getElementById('fld-bensdesc').style.display = docum
 function _san(n){ return String(n||'arquivo').replace(/[^\w.\-]+/g,'_').slice(0,80); }
 function _encPath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
 async function uploadAnexo(f){
+  // Preferência: Google Drive (conta painel3cia) via Web App dedicado
+  if(SRAI_ANEXO_URL){
+    const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(),60000);
+    try{
+      const b64=await _fileB64(f);
+      const r=await fetch(SRAI_ANEXO_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify({action:'upload',name:f.name,mime:f.type||'application/octet-stream',dataBase64:b64,secret:SRAI_ANEXO_SECRET}),signal:ctrl.signal});
+      clearTimeout(tmo);
+      let j={}; try{ j=await r.json(); }catch(_){ }
+      if(!r.ok || !j.ok) throw new Error((j&&j.erro)||('HTTP '+r.status));
+      return { link:(j.web_view_link||j.download_link), path:j.id, nome:j.nome||f.name };
+    }catch(e){ clearTimeout(tmo); throw new Error(e.name==='AbortError'?'Drive demorou demais':e.message); }
+  }
+  // Fallback: Supabase Storage (enquanto o Web App do Drive não estiver configurado)
   const path=`srai/${new Date().getFullYear()}/${crypto.randomUUID()}-${_san(f.name)}`;
   const enc=_encPath(path);
   const AH={apikey:SB_AUTH_KEY,Authorization:'Bearer '+SB_AUTH_KEY};
