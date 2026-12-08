@@ -787,15 +787,19 @@ async function salvar(){
     obs:document.getElementById('e-obs').value.trim()
   };
   if(ANEXO_NOVO){ dados.anexo_link=ANEXO_NOVO.link; dados.anexo_path=ANEXO_NOVO.path; dados.anexo_nome=ANEXO_NOVO.nome; }
+  const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(), 30000);
   try{
-    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_ai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_num_ai:EDIT_ID,p_dados:dados})});
-    const j=await r.json();
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_ai_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_num_ai:EDIT_ID,p_dados:dados}),signal:ctrl.signal});
+    clearTimeout(tmo);
+    let j={}; try{ j=await r.json(); }catch(_){ }
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     fecharDrw();
-    toast(j.notificado ? '✅ Salvo. Militares do relatório foram avisados no Meu Dia.' : '✅ Dados salvos.');
+    toast(j.notificado ? '✅ Salvo. Militares do auto foram avisados no Meu Dia (concluir no GAIA).' : '✅ Dados salvos.');
     carregar();
   }catch(e){
-    toast('Erro ao salvar: '+e.message, true);
+    clearTimeout(tmo);
+    const msg = e.name==='AbortError' ? 'o servidor demorou demais para responder (tente de novo).' : e.message;
+    toast('Erro ao salvar: '+msg, true);
     btn.disabled=false; btn.textContent='Salvar';
   }
 }
