@@ -192,6 +192,19 @@ function _cienLbl(d){ const t=String((d.raw&&d.raw.tipo_cientificacao)||'').trim
   if(/ELETR/i.test(t)) return 'Eletrônica'; if(/EDITAL|PUBLICA/i.test(t)) return 'Edital'; return t; }
 // filtros acionados ao clicar nos cards (dimensões sem <select> próprio)
 const CF={srai:'',cien:'',tipo:'',bioma:'',op:''};
+// casa ato × grupamento: opção de PELOTÃO ("1 PEL / …") pega todos os GP do pelotão;
+// opção de GP ("1 GP / 1 PEL / …") pega só aquele GP. (o ato guarda o grupamento no nível de GP)
+function _pelN(s){ return (String(s||'').match(/(\d+)\s*º?\s*PEL/i)||[])[1]||''; }
+function _gpN(s){  return (String(s||'').match(/(\d+)\s*º?\s*GP/i)||[])[1]||''; }
+function _grupMatch(sel, grups){
+  if(!sel) return true; grups=grups||[];
+  const sGp=_gpN(sel), sPel=_pelN(sel);
+  return grups.some(g=>{
+    if(sGp)  return _gpN(g)===sGp && _pelN(g)===sPel;   // seleção por GP
+    if(sPel) return _pelN(g)===sPel;                    // seleção por Pelotão → todos os GP
+    return String(g).toUpperCase().includes(String(sel).toUpperCase()); // ADM/outros
+  });
+}
 
 async function boot(){
   if(podeAtualizar(sessao)) document.getElementById('b-upd').style.display='';
@@ -240,7 +253,7 @@ function filtrados(){
     if(CF.tipo  && (d.tipo_demanda||'—')!==CF.tipo) return false;
     if(CF.bioma && (d.bioma||'—')!==CF.bioma) return false;
     if(CF.op    && (d.nome_operacao||d.operacao_vinculada||'—')!==CF.op) return false;
-    if(grp && !(d.grupamentos||[]).includes(grp)) return false;
+    if(grp && !_grupMatch(grp, d.grupamentos)) return false;
     if(mil && !(d.militares||[]).some(m=>(m.matricula||m.nome)===mil)) return false;
     if(sit){ const c=_conc(d); if((sit==='Concluído'&&!c)||(sit==='Em Andamento'&&c)) return false; }
     if(ai){ if((ai==='sim'&&!d.tem_ai)||(ai==='nao'&&d.tem_ai)) return false; }
@@ -332,7 +345,7 @@ function tabelaFiltrada(){
     if(ato){ const s=String(d.num_ato_fisc||'').toLowerCase(), g=String(d.num_ato_fisc||'').replace(/\D/g,''); if(!(s.includes(ato)||(atoD&&g.includes(atoD)))) return false; }
     if(aiq){ const s=String(d.num_ai||'').toLowerCase(), g=String(d.num_ai||'').replace(/\D/g,''); if(!(s.includes(aiq)||(aiD&&g.includes(aiD)))) return false; }
     if(temai){ if((temai==='sim'&&!d.tem_ai)||(temai==='nao'&&d.tem_ai)) return false; }
-    if(grp && !(d.grupamentos||[]).includes(grp)) return false;
+    if(grp && !_grupMatch(grp, d.grupamentos)) return false;
     if(mil && !(d.militares||[]).some(m=>(m.matricula||m.nome)===mil)) return false;
     if(sit){ const c=_conc(d); if((sit==='Concluído'&&!c)||(sit==='Em Andamento'&&c)) return false; }
     return true;
