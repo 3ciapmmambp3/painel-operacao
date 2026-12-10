@@ -151,6 +151,20 @@
       <option>PECMA</option>
       <option>Advertência Regularizada</option>
       <option>Cancelado</option>
+      <option>DAE quitado</option>
+      <option>Aguardando cientificação do perdimento de bem</option>
+      <option>Defesa intempestiva</option>
+      <option>Defesa sem emenda da taxa</option>
+      <option>Aguardando a cientificação da emenda da taxa</option>
+      <option>Débito consolidado</option>
+      <option>DAE não quitado</option>
+      <option>Processo sem manifestação da defesa</option>
+      <option>Aguardando a defesa ou PECMA</option>
+      <option>Aguardando a regularização da advertência</option>
+      <option>Tramitado à CAINF LM</option>
+      <option>Tramitado à CAINF JEQUE</option>
+      <option>Tramitado à CAINF ZM</option>
+      <option>Publicação no edital</option>
     </select>
     <span class="lbl">Tipo de Cientificação</span>
     <select id="f-tipo" onchange="aplicarFiltroLocal()">
@@ -211,8 +225,28 @@
         <option>PECMA</option>
         <option>Advertência Regularizada</option>
         <option>Cancelado</option>
+        <option>DAE quitado</option>
+        <option>Aguardando cientificação do perdimento de bem</option>
+        <option>Defesa intempestiva</option>
+        <option>Defesa sem emenda da taxa</option>
+        <option>Aguardando a cientificação da emenda da taxa</option>
+        <option>Débito consolidado</option>
+        <option>DAE não quitado</option>
+        <option>Processo sem manifestação da defesa</option>
+        <option>Aguardando a defesa ou PECMA</option>
+        <option>Aguardando a regularização da advertência</option>
+        <option>Tramitado à CAINF LM</option>
+        <option>Tramitado à CAINF JEQUE</option>
+        <option>Tramitado à CAINF ZM</option>
+        <option>Publicação no edital</option>
       </select>
-      <div class="hint">Acompanhamento do SRAI — atualize conforme o andamento.</div>
+      <div class="hint">Acompanhamento do SRAI — a cada mudança, o sistema registra uma movimentação no histórico abaixo.</div>
+      <input id="e-movobs" type="text" maxlength="300" placeholder="Observação desta movimentação (opcional)" style="width:100%;margin-top:6px;box-sizing:border-box">
+    </div>
+
+    <div class="fld" id="fld-movs" style="display:none">
+      <label>📜 Histórico de Movimentações</label>
+      <div id="drw-movs"></div>
     </div>
 
     <div class="hint" style="margin:-6px 0 12px">Os campos abaixo vieram do relatório de serviço — o SRAI pode <b>acrescentar ou corrigir</b>.</div>
@@ -344,6 +378,7 @@ const SRAI_ANEXO_SECRET = '';         // opcional: só se definir SEGREDO no .gs
 function _fileB64(file){ return new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(String(r.result).split(',')[1]||''); r.onerror=rej; r.readAsDataURL(file); }); }
 const _e = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const _dBR = iso => { if(!iso) return '—'; const s=String(iso).slice(0,10); const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; };
+const _dtBR = ts => { if(!ts) return '—'; const d=new Date(ts); return isNaN(d)?'—':(d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})); };
 
 // Permissão (espelha _srai_pode do banco; o banco é a trava real)
 function podeSrai(s){
@@ -697,7 +732,21 @@ function _sitBadge(s){
     'Defesa Tempestiva':['#ba68c8','rgba(186,104,200,.14)'],
     'PECMA':['#4dd0e1','rgba(77,208,225,.14)'],
     'Advertência Regularizada':['var(--success)','rgba(102,187,106,.14)'],
-    'Cancelado':['var(--danger)','rgba(239,83,80,.14)']
+    'Cancelado':['var(--danger)','rgba(239,83,80,.14)'],
+    'DAE quitado':['var(--success)','rgba(102,187,106,.14)'],
+    'Aguardando cientificação do perdimento de bem':['#ffb74d','rgba(255,183,77,.14)'],
+    'Defesa intempestiva':['#ff8a65','rgba(255,138,101,.14)'],
+    'Defesa sem emenda da taxa':['#ff8a65','rgba(255,138,101,.14)'],
+    'Aguardando a cientificação da emenda da taxa':['#ffb74d','rgba(255,183,77,.14)'],
+    'Débito consolidado':['#26a69a','rgba(38,166,154,.14)'],
+    'DAE não quitado':['var(--danger)','rgba(239,83,80,.14)'],
+    'Processo sem manifestação da defesa':['#90a4ae','rgba(144,164,174,.14)'],
+    'Aguardando a defesa ou PECMA':['#ffb74d','rgba(255,183,77,.14)'],
+    'Aguardando a regularização da advertência':['#ffb74d','rgba(255,183,77,.14)'],
+    'Tramitado à CAINF LM':['#7986cb','rgba(121,134,203,.14)'],
+    'Tramitado à CAINF JEQUE':['#7986cb','rgba(121,134,203,.14)'],
+    'Tramitado à CAINF ZM':['#7986cb','rgba(121,134,203,.14)'],
+    'Publicação no edital':['#ba68c8','rgba(186,104,200,.14)']
   };
   const c=map[s]||['var(--text-muted)','var(--bg-input)'];
   return `<span style="display:inline-block;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px;color:${c[0]};background:${c[1]};border:1px solid ${c[0]}">${_e(s)}</span>`;
@@ -753,7 +802,9 @@ function abrirDrw(id){
   document.getElementById('e-dmp').value = (d.data_envio_mp||'').slice(0,10);
   document.getElementById('e-obs').value = d.obs||'';
   document.getElementById('e-anexo').value=''; document.getElementById('anexo-status').textContent='';
+  const mo=document.getElementById('e-movobs'); if(mo) mo.value='';
   renderAnexoAtual(d);
+  _carregarMovs(d);
   const hist = d.preenchido_por_nome ? `Último preenchimento por ${_e(d.preenchido_por_nome)} em ${_dBR(d.preenchido_em)}.`+(d.notificado_em?` Militares já avisados em ${_dBR(d.notificado_em)}.`:'') : '';
   document.getElementById('drw-hist').textContent = hist;
   // leitura para não-gestor: desabilita campos e esconde o Salvar
@@ -769,6 +820,27 @@ function renderAnexoAtual(d){
   if(d && d.anexo_link){
     box.innerHTML = `📎 <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--info);font-weight:700;text-decoration:underline">${_e(d.anexo_nome||'arquivo anexado')}</a> <span style="color:var(--text-hint);font-size:11px">— envie outro arquivo para substituir</span>`;
   } else { box.innerHTML = '<span style="color:var(--text-hint);font-size:12px">Nenhum arquivo anexado ainda.</span>'; }
+}
+// Histórico de movimentações da Situação do Processo (mais recente primeiro)
+async function _carregarMovs(d){
+  const box=document.getElementById('drw-movs'), fld=document.getElementById('fld-movs');
+  if(!box||!fld) return;
+  fld.style.display=''; box.innerHTML='<div class="hint">Carregando histórico…</div>';
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/srai_situacao_hist_get`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_num_ai:d.id})});
+    const j=await r.json();
+    if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+    const rows=(j&&j.rows)||[];
+    if(!rows.length){ box.innerHTML='<div class="hint" style="color:var(--text-hint)">Sem movimentações registradas ainda — a próxima mudança da Situação do Processo será registrada aqui.</div>'; return; }
+    box.innerHTML = rows.map(h=>{
+      const de = h.situacao_anterior ? `<span style="color:var(--text-hint);font-size:11px">${_e(h.situacao_anterior)} →</span> ` : '';
+      const quem = h.usuario_nome ? ` · ${_e(tituloMil(h.usuario_nome))}` : '';
+      const obs = h.obs ? `<div style="font-size:11px;color:var(--text-muted);margin-top:3px;font-style:italic">“${_e(h.obs)}”</div>` : '';
+      return `<div style="border-left:2px solid var(--info);padding:2px 0 8px 10px;margin:0 0 2px 3px">`
+        + `<div style="font-size:10.5px;color:var(--text-hint)">${_dtBR(h.alterado_em)}${quem}</div>`
+        + `<div style="font-size:12.5px;margin-top:2px">${de}${_sitBadge(h.situacao_nova)}</div>${obs}</div>`;
+    }).join('');
+  }catch(e){ box.innerHTML=`<div class="hint" style="color:var(--danger)">Erro ao carregar histórico: ${_e(e.message)}</div>`; }
 }
 function _militaresLongo(d){
   // equipe do GAIA (autoritativa) — mostra todos, padronizados sem CAIXA ALTA
@@ -873,7 +945,8 @@ async function salvar(){
     data_postagem:dpost, data_cientificacao:dcien,
     numero_ato:document.getElementById('e-ato').value.trim(),
     data_envio_mp:document.getElementById('e-dmp').value,
-    obs:document.getElementById('e-obs').value.trim()
+    obs:document.getElementById('e-obs').value.trim(),
+    mov_obs:document.getElementById('e-movobs').value.trim()
   };
   if(ANEXO_NOVO){ dados.anexo_link=ANEXO_NOVO.link; dados.anexo_path=ANEXO_NOVO.path; dados.anexo_nome=ANEXO_NOVO.nome; }
   const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(), 30000);
