@@ -465,13 +465,14 @@ function _tplVisita(v){
     + `- Há ${v.dias} dia(s) sem visita (desde o fato).\n`
     + `- OBS: Orientar a natureza correta referente ao crime.\n(*** GERAR RAT NO GAIA ***)`;
 }
-// Texto padrão de OPERAÇÃO vigente (campanha do calendário; crime vinculado é preenchido pelo comandante)
-function _tplOperacao(o){
-  const per=(o.inicio&&o.final)?(' (período '+_cpBr(o.inicio)+' a '+_cpBr(o.final)+')'):'';
+// Texto padrão de OPERAÇÃO pendente (crime violento SEM operação vinculada)
+function _tplOperacao(c){
+  const N=c.reds||'__________'; const M=c.municipio?(' — '+c.municipio):''; const nat=(c.natureza||'').trim()||'__________';
+  const ind=c.ind||'CVPE/CVPA/IF';
   return `- Realizar operações/patrulhamentos, com o intuito de combater as infrações e os diversos crimes na região.\n`
-    + `- Vincular ao Crime Violento: natureza __________ — REDS nº __________.\n`
+    + `- Vincular ao Crime Violento (${ind}) natureza ${nat} — REDS nº ${N}${M}.\n`
     + `- Em especial prevenir os crimes violentos (homicídio, tráfico de drogas, dentre outros).\n`
-    + `- Operação: "${o.nome}"${per}.\n`
+    + `- Há ${c.dias} dia(s) sem operação (desde o fato).\n`
     + `- REALIZAR/GERAR: Y07001 - BATIDA POLICIAL.`;
 }
 async function carregarPendentes(){
@@ -607,17 +608,16 @@ async function carregarPendentes(){
       });
     }
   }catch(e){}
-  // 4) Extras: VISITAS pendentes (RPC cartao_extras_pendentes) + "dias sem
-  //    operação" do grupamento. As OPERAÇÕES vigentes vêm do calendário
-  //    (OPERACOES) e são adicionadas SEMPRE (independem do RPC).
-  let _dso=null, extraErr='';
+  // 4) Extras (RPC cartao_extras_pendentes): derivados dos CRIMES da área —
+  //    VISITAS (crime violento SEM visita) e OPERAÇÕES (crime violento SEM
+  //    operação vinculada). Selo = dias desde o fato.
+  let extraErr='';
   if(gprs.length){ try{
     const rx=await fetch(`${API}/rest/v1/rpc/cartao_extras_pendentes`,{method:'POST',headers:H,
       body:JSON.stringify({p_token:S.token, p_gprs:gprs, p_grupamento:grup, p_dias:90})});
     if(!rx.ok){ extraErr='Visitas/Operações: '+(await rx.text()).slice(0,200); }
     else{
       const jx=await rx.json()||{};
-      _dso=(jx.dias_sem_operacao!=null)?jx.dias_sem_operacao:null;
       (Array.isArray(jx.visitas)?jx.visitas:[]).forEach(v=>{
         PEND.push({tipo:'visita', tipoLabel:'🤝 Visita Tranquilizadora', numero:v.reds||'',
           texto:_tplVisita(v), resumo:(v.ind?('['+v.ind+'] '):'')+(v.natureza||''),
@@ -625,19 +625,15 @@ async function carregarPendentes(){
           fonte:'painel', folder:null, id:null, ind:v.ind||'',
           diasBadge:{dias:v.dias, kind:'visita'}});
       });
+      (Array.isArray(jx.operacoes)?jx.operacoes:[]).forEach(o=>{
+        PEND.push({tipo:'operacao', tipoLabel:'🎯 Operação (crime sem operação)', numero:o.reds||'',
+          texto:_tplOperacao(o), resumo:(o.ind?('['+o.ind+'] '):'')+(o.natureza||''),
+          municipio:o.municipio||'', endereco:'', situacao:'', prazo:null, anexos:[],
+          fonte:'painel', folder:null, id:null, ind:o.ind||'',
+          diasBadge:{dias:o.dias, kind:'operacao'}});
+      });
     }
   }catch(e){ extraErr='Visitas/Operações: '+(e.message||e); } }
-  // Operações VIGENTES/futuras (final >= hoje) — SEMPRE (calendário da Cia).
-  try{ await _opReady; }catch(e){}
-  { const hoje=_cpHojeISO();
-    (OPERACOES||[]).filter(o=>!o.final || o.final>=hoje).forEach(o=>{
-      PEND.push({tipo:'operacao', tipoLabel:'🎯 Operação', numero:o.nome,
-        texto:_tplOperacao(o), resumo:(o.inicio&&o.final)?('Período: '+_cpBr(o.inicio)+' a '+_cpBr(o.final)):'',
-        municipio:'', endereco:'', situacao:'', prazo:o.final||null, anexos:[],
-        fonte:'painel', folder:null, id:null,
-        diasBadge:(_dso!=null?{dias:_dso, kind:'operacao'}:null)});
-    });
-  }
   if(!PEND.length && erroP) return {erro:erroP};
   if(extraErr) return {warn:extraErr};
   return {};
