@@ -574,7 +574,7 @@ function render(){
   if(PAGINA>totPg) PAGINA=totPg;
   const ini=(PAGINA-1)*POR_PAG, pagina=arr.slice(ini,ini+POR_PAG);
   let html=`<table><thead><tr>
-    <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Comandante</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
+    <th>Auto / REDS</th><th>Data</th><th>Grupamento</th><th>Militar(es)</th><th>Tipo Cient.</th><th>Pen.</th><th>Bens</th><th>Situação</th><th>Postagem</th><th></th>
     </tr></thead><tbody>`;
   pagina.forEach(d=>{
     const g=_gaia(d);
@@ -678,8 +678,16 @@ function _grpNome(g){
   if(muni) return muni + (uni?` (${uni})`:'');
   return _grpMini(s);
 }
-// Comandante da equipe (ou o militar da linha importada)
-function _cmt(d){ const raw=d.comandante||d.origem_militar||''; if(!raw){ const ms=(d.militares||[]).map(m=>m.nome).filter(Boolean); return ms.length?ms.slice(0,2).join(', ')+(ms.length>2?` +${ms.length-2}`:''):'—'; } const n=_soNome(raw); const p=_postoDe(raw); return p?`${p} ${n}`:n; }
+// Militar(es) do auto — fonte autoritativa é o GAIA (d.militares), IGUAL ao drawer.
+// O comandante do Relatório (espelho casado por nº) é só fallback quando o auto
+// não tem militares no GAIA (ex.: linha importada de planilha) — evita mostrar
+// comandante de outro relatório que acabou casando pelo número.
+function _cmt(d){
+  const ms=(d.militares||[]).map(m=>tituloMil(_soNome(m.nome||m.matricula||''))).filter(Boolean);
+  if(ms.length) return ms.slice(0,2).join(', ')+(ms.length>2?` +${ms.length-2}`:'');
+  const raw=d.comandante||d.origem_militar||''; if(!raw) return '—';
+  const n=tituloMil(_soNome(raw)); const p=_postoDe(raw); return p?`${p} ${n}`:n;
+}
 // Badge colorido da Situação do Processo
 function _sitBadge(s){
   if(!s) return '<span style="color:var(--text-hint)">—</span>';
@@ -759,18 +767,18 @@ function abrirDrw(id){
 function renderAnexoAtual(d){
   const box=document.getElementById('anexo-atual');
   if(d && d.anexo_link){
-    box.innerHTML = `📎 <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--gold);font-weight:700">${_e(d.anexo_nome||'arquivo anexado')}</a> <span style="color:var(--text-hint);font-size:11px">— envie outro arquivo para substituir</span>`;
+    box.innerHTML = `📎 <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" style="color:var(--info);font-weight:700;text-decoration:underline">${_e(d.anexo_nome||'arquivo anexado')}</a> <span style="color:var(--text-hint);font-size:11px">— envie outro arquivo para substituir</span>`;
   } else { box.innerHTML = '<span style="color:var(--text-hint);font-size:12px">Nenhum arquivo anexado ainda.</span>'; }
 }
 function _militaresLongo(d){
-  // equipe do GAIA (autoritativa) — mostra todos
-  const nomes=(d.militares||[]).map(m=>_soNome(m.nome||m.matricula||'')).filter(Boolean);
+  // equipe do GAIA (autoritativa) — mostra todos, padronizados sem CAIXA ALTA
+  const nomes=(d.militares||[]).map(m=>tituloMil(_soNome(m.nome||m.matricula||''))).filter(Boolean);
   if(nomes.length) return nomes.join(', ');
-  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' - ':'')+d.origem_militar;   // linha importada (planilha)
+  if(d.origem_militar) return (d.nr_pm?d.nr_pm+' - ':'')+tituloMil(d.origem_militar);   // linha importada (planilha)
   const parts=[];
-  if(d.comandante) parts.push('Cmt '+_soNome(d.comandante));
-  if(d.motorista) parts.push('Mot '+_soNome(d.motorista));
-  (d.patrulheiros||'').split(/\s*[;,]\s*|\s*\/\s*/).map(_soNome).filter(Boolean).forEach(p=>parts.push(p));
+  if(d.comandante) parts.push('Cmt '+tituloMil(_soNome(d.comandante)));
+  if(d.motorista) parts.push('Mot '+tituloMil(_soNome(d.motorista)));
+  (d.patrulheiros||'').split(/\s*[;,]\s*|\s*\/\s*/).map(_soNome).filter(Boolean).forEach(p=>parts.push(tituloMil(p)));
   return parts.join(', ');
 }
 async function _carregarCien(d){
@@ -968,7 +976,7 @@ function exportarExcel(){
   if(!arr.length){ toast('Nada para exportar com os filtros atuais.', true); return; }
   const linhas=arr.map(d=>({
     'Nº PM': d.nr_pm||'',
-    'Militar': d.origem_militar||_militaresLongo(d),
+    'Militar': tituloMil(d.origem_militar)||_militaresLongo(d),
     'Grupamento': d.grupamento||'',
     'Nº do Auto de Infração': d.numero_auto||'',
     'Data do Auto': _dBR(d.data_auto||d.data_relatorio),
