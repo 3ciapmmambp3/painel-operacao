@@ -142,6 +142,8 @@
     <input id="f-busca" placeholder="Nº do auto, REDS, ato, autuado ou CPF…" oninput="debFiltro()">
     <span class="lbl">Grupamento</span>
     <select id="f-grup" onchange="carregar()"><option value="">Todos</option></select>
+    <span class="lbl">SRAI</span>
+    <select id="f-srai" onchange="aplicarFiltroLocal()"><option value="">Todas</option></select>
     <span class="lbl">Situação</span>
     <select id="f-sit" onchange="aplicarFiltroLocal()">
       <option value="">Todas</option>
@@ -478,6 +480,14 @@ function boot(){
   carregar();
 }
 
+// Popula o seletor de SRAI com os valores presentes nos dados (preserva a escolha atual).
+function montarSraiOpts(){
+  const sel=document.getElementById('f-srai'); if(!sel) return;
+  const atual=sel.value;
+  const uniq=[...new Set((DADOS||[]).map(d=>_srai(d)).filter(Boolean))]
+    .sort((a,b)=>{ const na=+(String(a).match(/(\d+)/)||[])[1]||999, nb=+(String(b).match(/(\d+)/)||[])[1]||999; return na-nb || String(a).localeCompare(b,'pt'); });
+  sel.innerHTML='<option value="">Todas</option>'+uniq.map(s=>`<option value="${_e(s)}"${s===atual?' selected':''}>${_e(s)}</option>`).join('');
+}
 function debFiltro(){ clearTimeout(_debT); _debT=setTimeout(aplicarFiltroLocal,300); }
 function onMesChange(){ atualizarResumoMes(); aplicarFiltroLocal(); }
 function mesesSelecionados(){ return Array.from(document.querySelectorAll('#f-mes-pop input:checked')).map(c=>+c.value); }
@@ -508,6 +518,7 @@ async function carregar(){
     const j=await r.json();
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
+    montarSraiOpts();
     IS_GESTOR = (j.gestor!==false);
     VE_TUDO   = IS_GESTOR || (j.ve_tudo===true);           // gestor (edita) ou Cmt de Pelotão (só vê a Cia)
     EH_PEL    = (sessao&&sessao.nivel_acesso==='admin_pelotao') && !VE_TUDO;  // Aux de Pelotão: vê o pelotão
@@ -554,6 +565,7 @@ function _dlClear(){ _DL_AUTOS=null; const el=document.getElementById('dl-banner
 function limparFiltros(){
   const g=id=>document.getElementById(id);
   g('f-busca').value=''; g('f-sit').value=''; g('f-tipo').value='';
+  const fs=g('f-srai'); if(fs) fs.value='';
   g('f-di').value=''; g('f-df').value='';
   document.querySelectorAll('#f-mes-pop input:checked').forEach(c=>{ c.checked=false; });
   const ms=g('f-mes-sum'); if(ms) ms.textContent='Todos';
@@ -574,6 +586,7 @@ function baseSet(aplicarEscopo=true){
   const qd=_digs(q);
   const sit=document.getElementById('f-sit').value;
   const tipo=document.getElementById('f-tipo').value;
+  const srai=(document.getElementById('f-srai')||{}).value||'';
   const meses=mesesSelecionados();
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
   return DADOS.filter(d=>{
@@ -586,6 +599,7 @@ function baseSet(aplicarEscopo=true){
       if(F_ESCOPO==='minhas_pelotao' && !(d.eh_minha||d.eh_pelotao)) return false;
     }
     if(sit && d.situacao!==sit) return false;
+    if(srai && _srai(d)!==srai) return false;
     if(tipo && _tipoFam(d.tipo_cientificacao)!==_tipoFam(tipo)) return false;
     const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
     if(meses.length){ const m=dt?parseInt(dt.slice(5,7),10):0; if(!meses.includes(m)) return false; }
