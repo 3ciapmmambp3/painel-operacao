@@ -182,6 +182,22 @@ function toast(m,err){ const t=document.getElementById('toast'); t.textContent=m
 function fmtN(v){ return (v||0).toLocaleString('pt-BR'); }
 function _dBR(d){ if(!d) return '—'; const p=String(d).slice(0,10).split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:d; }
 const _conc=d=>/conclu/i.test(d.situacao_fiscalizacao||'');
+// Padroniza a caixa dos textos vindos da planilha do GAIA (sem CAIXA ALTA, via
+// tituloMil do auth.js — preserva siglas). Idempotente (flag _padr). Cobre tabela,
+// gráficos (agrupa mesmo nome em caixas diferentes), export, filtros e busca.
+function _padr(rows){
+  (rows||[]).forEach(d=>{
+    if(!d || d._padr) return;
+    if(d.municipio)           d.municipio=tituloMil(d.municipio);
+    if(d.fiscalizado)         d.fiscalizado=tituloMil(d.fiscalizado);
+    if(d.nome_operacao)       d.nome_operacao=tituloMil(d.nome_operacao);
+    if(d.operacao_vinculada)  d.operacao_vinculada=tituloMil(d.operacao_vinculada);
+    if(d.servidores)          d.servidores=tituloMil(d.servidores);
+    if(Array.isArray(d.militares)) d.militares.forEach(m=>{ if(m&&m.nome) m.nome=tituloMil(m.nome); });
+    d._padr=true;
+  });
+  return rows;
+}
 function _srai(d){ if(d.srai) return d.srai; const g=(d.grupamentos&&d.grupamentos[0])||d.grupamento||''; const pel=(String(g).match(/(\d+)\s*º?\s*PEL/i)||[])[1]; if(pel==='4'||pel==='5') return 'SRAI-15ª RPM'; if(pel==='1') return 'SRAI-8ª RPM'; if(pel==='2'||pel==='3') return 'SRAI-12ª RPM'; return '— (sem Pelotão)'; }
 function _tipoCien(d){ return (d.raw&&d.raw.tipo_cientificacao)||'—'; }
 // rótulo amigável da cientificação (usado no card, no filtro por card e no PDF)
@@ -229,12 +245,12 @@ function _render(){
   calcular();
 }
 async function carregar(){
-  try{ const c=JSON.parse(sessionStorage.getItem(_CK)||'null'); if(c&&Array.isArray(c.rows)&&c.rows.length){ DADOS=c.rows; _render(); } }catch(e){}
+  try{ const c=JSON.parse(sessionStorage.getItem(_CK)||'null'); if(c&&Array.isArray(c.rows)&&c.rows.length){ DADOS=_padr(c.rows); _render(); } }catch(e){}
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})});
     const j=await r.json();
     if(!r.ok) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
-    DADOS=Array.isArray(j)?j:[];
+    DADOS=_padr(Array.isArray(j)?j:[]);
     try{ sessionStorage.setItem(_CK, JSON.stringify({ts:Date.now(),rows:DADOS})); }catch(e){ try{ sessionStorage.removeItem(_CK); }catch(_){ } }
     _render();
     _ultimaImp();

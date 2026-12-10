@@ -229,6 +229,22 @@ let DADOS=[], EFETIVO=[], _debT=null, PAGINA=1; const POR_PAG=20;
 const _e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m,err){ const t=document.getElementById('toast'); t.textContent=m; t.className=err?'err show':'show'; setTimeout(()=>t.className=err?'err':'',3400); }
 function _norm(s){ return String(s==null?'':s).normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z\s]/g,' ').replace(/\s+/g,' ').trim(); }
+// Padroniza a caixa dos textos vindos da planilha do GAIA (sem CAIXA ALTA, via
+// tituloMil do auth.js — preserva siglas). Idempotente (flag _padr). Cobre tabela,
+// gráficos (agrupa mesmo nome em caixas diferentes), export e busca.
+function _padr(rows){
+  (rows||[]).forEach(d=>{
+    if(!d || d._padr) return;
+    if(d.municipio)           d.municipio=tituloMil(d.municipio);
+    if(d.fiscalizado)         d.fiscalizado=tituloMil(d.fiscalizado);
+    if(d.nome_operacao)       d.nome_operacao=tituloMil(d.nome_operacao);
+    if(d.operacao_vinculada)  d.operacao_vinculada=tituloMil(d.operacao_vinculada);
+    if(d.servidores)          d.servidores=tituloMil(d.servidores);
+    if(Array.isArray(d.militares)) d.militares.forEach(m=>{ if(m&&m.nome) m.nome=tituloMil(m.nome); });
+    d._padr=true;
+  });
+  return rows;
+}
 function _toks(s){ return _norm(s).split(' ').filter(t=>t.length>=3); }
 function _numBR(x){ if(x==null||x==='') return 0; const s=String(x).trim(); if(/^\d+[.,]?\d*$/.test(s)&&!s.includes(',')&&(s.match(/\./g)||[]).length<=1) { const n=parseFloat(s); if(!isNaN(n)) return n; } const n=parseFloat(s.replace(/\./g,'').replace(',','.')); return isNaN(n)?0:n; }
 // UFEMG por ano (vigência) — compartilhado, vindo do banco. O valor em UFEMG do
@@ -295,13 +311,13 @@ function _render(){
 }
 async function carregar(){
   // 1) render instantâneo a partir do cache da sessão (se houver) — revisita não espera o fetch
-  try{ const c=JSON.parse(sessionStorage.getItem(_CK)||'null'); if(c&&Array.isArray(c.rows)&&c.rows.length){ DADOS=c.rows; _render(); } }catch(e){}
+  try{ const c=JSON.parse(sessionStorage.getItem(_CK)||'null'); if(c&&Array.isArray(c.rows)&&c.rows.length){ DADOS=_padr(c.rows); _render(); } }catch(e){}
   // 2) busca a versão fresca e atualiza (em segundo plano, se o cache já pintou a tela)
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})});
     const j=await r.json();
     if(!r.ok) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
-    DADOS=Array.isArray(j)?j:[];
+    DADOS=_padr(Array.isArray(j)?j:[]);
     try{ sessionStorage.setItem(_CK, JSON.stringify({ts:Date.now(),rows:DADOS})); }catch(e){ try{ sessionStorage.removeItem(_CK); }catch(_){ } }
     _render();
     _ultimaImp();
