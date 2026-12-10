@@ -127,6 +127,7 @@
         const numai=String(_g(ai,'num_ai')||'').trim(); if(!numai) continue;
         payload.push(Object.assign({}, base, {
           num_ai:numai, af_vinculado:String(_g(ai,'af_vinculado')||'').trim(),
+          data_ai:_dataISO(_g(ai,'data_lavratura_ai')),   // data da LAVRATURA do Auto de Infração (coluna DATA_LAVRATURA_AI)
           fiscalizado:String(_g(ai,'fiscalizado')||'').trim(), doc_fiscalizado:String(_g(ai,'doc_fiscalizado')||'').trim(),
           nome_envolvido:String(_g(envR,'nome_envolvido')||'').trim(), cpf_envolvido:String(_g(envR,'cpf')||'').trim(),
           descricao_infracao:String(_g(ai,'descricao_infracao')||'').trim(), codigo_ai:String(_g(ai,'codigo')||'').trim(),
