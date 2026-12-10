@@ -663,7 +663,7 @@ async function abrirPendentes(){
   const res=await carregarPendentes();
   if(res.erro){ document.getElementById('plista').innerHTML=''; document.getElementById('pmsg').innerHTML='<span style="color:#ef9a9a">'+_esc(res.erro)+'</span>'; return; }
   if(!PEND.length){ document.getElementById('plista').innerHTML='<div class="hint">Nenhuma demanda pendente para este grupamento.</div>'; return; }
-  PFILTRO=''; PPRAZO=''; PBUSCA=''; PNEAR=null; PSEL.clear(); const bb=document.getElementById('p-busca'); if(bb) bb.value=''; renderPendentes();
+  PFILTRO=''; PPRAZO=''; PBUSCA=''; PNEAR=null; PEXP={}; PSEL.clear(); const bb=document.getElementById('p-busca'); if(bb) bb.value=''; renderPendentes();
   // aviso não-fatal (ex.: falha ao buscar visitas) — mostra sem esconder a lista
   if(res.warn){ document.getElementById('pmsg').innerHTML='<span style="color:#ffcc80;font-size:12px">⚠ '+_esc(res.warn)+'</span>'; }
 }
@@ -790,6 +790,27 @@ function _diasTag(b){
 // regenera o texto. Não re-renderiza (mantém o <select> aberto); o texto novo
 // é usado ao "Adicionar selecionadas".
 function _opNatSet(i, code){ const p=PEND[i]; if(!p||p.tipo!=='operacao'||!p.crime) return; p.opNat=code; p.texto=_tplOperacao(p.crime, code); }
+// ── Expansão inline dos "+N" (vizinhos próximos / mesmo endereço) ──
+// PEXP: chave "<anchor>:<raio|end>" -> array de índices vizinhos (sem o âncora).
+let PEXP={};
+function _dupOf(p){ return !!(p && DEM.some(d=>d.origem && (d.origem.tipo+':'+d.origem.numero)===((p.tipo||'')+':'+(p.numero||'')))); }
+// Linha compacta marcável de um vizinho
+function _pendMiniRow(k){ const p=PEND[k]; if(!p) return ''; const dup=_dupOf(p);
+  return `<label style="display:flex;gap:8px;align-items:flex-start;border:1px dashed var(--border-mid);border-radius:7px;padding:7px 10px;margin:0 0 6px 0;${dup?'opacity:.5':''}">`
+    +`<input type="checkbox" ${dup?'disabled':''} ${PSEL.has(k)?'checked':''} onchange="togglePSel(${k},this.checked)" style="margin-top:2px;width:auto">`
+    +`<span style="font-size:12px"><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 '+_esc(p.municipio)):''}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${dup?' · <i>já no cartão</i>':''}`
+    +`${p.resumo?('<br><span style="color:var(--text-muted)">'+_esc(p.resumo.slice(0,120))+'</span>'):''}</span></label>`;
+}
+function toggleExpProx(i,raio){ const key=i+':'+raio; if(PEXP[key]){ delete PEXP[key]; renderPendentes(); return; }
+  const CM=_pendCoordMap(), c=CM[i]; if(!c) return; const arr=[];
+  Object.keys(CM).forEach(k=>{ k=+k; if(k!==i && _hav(c.la,c.lo,CM[k].la,CM[k].lo)<=raio) arr.push(k); });
+  PEXP[key]=arr; renderPendentes();
+}
+function toggleExpEnd(i){ const key=i+':end'; if(PEXP[key]){ delete PEXP[key]; renderPendentes(); return; }
+  const kk=_pendEndKey(PEND[i]); if(!kk||kk.length<3) return; const arr=[];
+  PEND.forEach((p,k)=>{ if(k!==i && _pendEndKey(p)===kk) arr.push(k); });
+  PEXP[key]=arr; renderPendentes();
+}
 function renderPendentes(){
   const box=document.getElementById('plista');
   const ja=new Set(DEM.filter(d=>d.origem).map(d=>d.origem.tipo+':'+d.origem.numero));
@@ -825,11 +846,12 @@ function renderPendentes(){
   let lista = PPRAZO ? base.filter(x=>(_prazoBucket(x.p.prazo)||'semprazo')===PPRAZO) : base;
   const itens = lista.length ? lista.map(({p,i})=>{ const dup=ja.has(p.tipo+':'+p.numero);
     let near='';
+    const _exON=k=>!!PEXP[k];
     if(CM[i]){ const n05=_nearN(i,0.5), n5=_nearN(i,5);
-      if(n05>0) near+=` <span onclick="event.preventDefault();event.stopPropagation();isolarProx(${i},0.5)" title="${n05} pendente(s) a até 500 m — clique p/ isolar e selecionar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:#b26b00;color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">+${n05}</span>`;
-      if(n5>n05) near+=` <span onclick="event.preventDefault();event.stopPropagation();isolarProx(${i},5)" title="${n5} pendente(s) a até 5 km — clique p/ isolar e selecionar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:#7c3aed;color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">↔${n5}</span>`;
+      if(n05>0) near+=` <span onclick="event.preventDefault();event.stopPropagation();toggleExpProx(${i},0.5)" title="${n05} pendente(s) a até 500 m — clique p/ ver e marcar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:${_exON(i+':0.5')?'#e08a00':'#b26b00'};color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">+${n05}${_exON(i+':0.5')?' ▾':''}</span>`;
+      if(n5>n05) near+=` <span onclick="event.preventDefault();event.stopPropagation();toggleExpProx(${i},5)" title="${n5} pendente(s) a até 5 km — clique p/ ver e marcar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:${_exON(i+':5')?'#9b5cf5':'#7c3aed'};color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">↔${n5}${_exON(i+':5')?' ▾':''}</span>`;
     } else { const ne=_endN(i);
-      if(ne>0) near+=` <span onclick="event.preventDefault();event.stopPropagation();isolarProxEnd(${i})" title="${ne} pendente(s) no mesmo endereço — clique p/ isolar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:#1769c4;color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">+${ne}</span>`;
+      if(ne>0) near+=` <span onclick="event.preventDefault();event.stopPropagation();toggleExpEnd(${i})" title="${ne} pendente(s) no mesmo endereço — clique p/ ver e marcar" style="display:inline-block;margin-left:4px;padding:0 6px;border-radius:9px;background:${_exON(i+':end')?'#1f86e8':'#1769c4'};color:#fff;font-size:10.5px;font-weight:700;cursor:pointer;vertical-align:middle">+${ne}${_exON(i+':end')?' ▾':''}</span>`;
     }
     const opSel = (p.tipo==='operacao') ? `<div style="margin-top:6px" onclick="event.stopPropagation()"><label style="font-size:11px;font-weight:700;color:var(--gold)">Natureza da operação: `
       + `<select onclick="event.stopPropagation()" onchange="_opNatSet(${i},this.value)" style="font-size:11px;padding:2px 6px;border-radius:6px;background:var(--panel,#1a1a1a);color:var(--text-white);border:1px solid var(--border-mid)">`
@@ -837,11 +859,18 @@ function renderPendentes(){
       + `<option value="Y07002"${p.opNat==='Y07002'?' selected':''}>Y07002 - OPERAÇÃO PRESENÇA</option>`
       + `<option value="Y07014"${p.opNat==='Y07014'?' selected':''}>Y07014 - AÇÃO EM ZONA RURAL</option>`
       + `</select></label></div>` : '';
+    // sublista expandida: vizinhos (+N) deste item, como itens marcáveis logo abaixo
+    let expHtml='';
+    Object.keys(PEXP).forEach(key=>{ if(+String(key).split(':')[0]===i){ const arr=PEXP[key]||[];
+      if(arr.length) expHtml+=`<div style="margin:-2px 0 10px 22px;border-left:2px solid var(--gold-border);padding-left:10px">`
+        +`<div style="font-size:10.5px;color:var(--gold);font-weight:700;margin:0 0 5px 2px">↳ ${arr.length} próxima(s) — marque as que quiser</div>`
+        +arr.map(k=>_pendMiniRow(k)).join('')+`</div>`;
+    }});
     return `<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border-mid);border-radius:8px;padding:10px 12px;margin-bottom:8px;${dup?'opacity:.5':''}">
       <input type="checkbox" data-i="${i}" ${dup?'disabled':''} ${PSEL.has(i)?'checked':''} onchange="togglePSel(${i},this.checked)" style="margin-top:3px;width:auto">
       <span><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 <b>'+_esc(p.municipio)+'</b>'):''}${p.operacao?(' <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#c9a227;color:#1a1200;font-size:10.5px;font-weight:800;vertical-align:middle">'+_esc(p.operacao)+'</span>'):''}${near}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${p.situacao?(' · '+_esc(p.situacao)):''}${(Array.isArray(p.anexos)&&p.anexos.length)?(' · 📎 '+p.anexos.length+' anexo(s)'):''}${dup?' · <i>já no cartão</i>':''}<br>
       ${p.resumo?`<span style="font-size:12px;color:var(--text-muted)">${_esc(p.resumo.slice(0,160))}</span><br>`:''}
-      ${p.endereco?`<span style="font-size:11px;color:var(--text-hint)">📍 ${_esc(p.endereco)}</span>`:''}${opSel}</span></label>`;
+      ${p.endereco?`<span style="font-size:11px;color:var(--text-hint)">📍 ${_esc(p.endereco)}</span>`:''}${opSel}</span></label>`+expHtml;
   }).join('') : '<div class="hint">Nenhuma pendente'+(PNEAR?' próxima':' deste tipo')+'.</div>';
   // Filtro por PRAZO (clicável; serve de legenda das cores). Conta sobre o conjunto já filtrado por tipo/busca.
   const _pf=(k,dot,lbl,n)=>`<button type="button" class="pchip${PPRAZO===k?' on':''}" onclick="setPPrazo('${k}')"${(k&&n===0)?' disabled style="opacity:.4;cursor:default"':''}>`
