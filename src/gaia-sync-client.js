@@ -200,13 +200,21 @@
     _open('<h3>🔄 Atualizar do GAIA</h3><div class="sub">Atualização automática no servidor — login, geração e importação, sem você abrir o GAIA.</div><div id="gsync-msg">Conectando ao GAIA…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
     _busy(true);
   }
-  function _telaCadastro(aviso){
-    _open('<h3>🔐 Cadastrar acesso do GAIA</h3><div class="sub">Sua credencial do portal GAIA (CPF + senha) para a atualização automática por você. A senha vai <b>cifrada</b> para o servidor — o painel nunca a guarda nem exibe.</div>'
+  var _credModo='novo';   // 'novo' (1º acesso / sem credencial) | 'editar' (atualizar/corrigir)
+  function _telaCadastro(aviso, modo){
+    _credModo = modo || 'novo';
+    const editar = _credModo==='editar';
+    const titulo = editar ? '🔐 Atualizar / corrigir acesso do GAIA' : '🔐 Cadastrar acesso do GAIA';
+    const sub = editar
+      ? 'Mudou sua senha no GAIA, ou digitou errado antes? Informe de novo seu CPF e a <b>senha atual</b> do portal. O painel confere no GAIA antes de salvar e guarda a senha <b>cifrada</b> — nunca a exibe.'
+      : 'Sua credencial do portal GAIA (CPF + senha) para a atualização automática por você. A senha vai <b>cifrada</b> para o servidor — o painel nunca a guarda nem exibe.';
+    const btnLbl = editar ? 'Salvar novo acesso' : 'Salvar e atualizar';
+    _open('<h3>'+titulo+'</h3><div class="sub">'+sub+'</div>'
       +(aviso?`<div class="sub" style="color:var(--warn,#ffb74d)">${_e(aviso)}</div>`:'')
       +'<label>CPF</label><input id="gsync-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">'
       +'<label>Senha do GAIA</label><input id="gsync-sen" type="password" placeholder="sua senha do portal" autocomplete="off">'
       +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
-      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._salvar()">Salvar e atualizar</button></div>');
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._salvar()">'+btnLbl+'</button></div>');
   }
 
   var _pend=null; // {onOk, de, ate}
@@ -218,6 +226,7 @@
       +'<label>De</label><input id="gsync-de" type="date" value="'+ano+'-01-01">'
       +'<label>Até</label><input id="gsync-ate" type="date" value="'+hoje+'">'
       +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-mid,#3a3a3a);font-size:11.5px;color:var(--text-muted,#aaa)">Mudou a senha no GAIA ou cadastrou errado? <a href="javascript:void(0)" onclick="GaiaSync.alterarCredencial()" style="color:var(--gold,#c9a84a);font-weight:700;text-decoration:underline">🔐 Atualizar meu acesso</a></div>'
       +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._irPeriodo()">Atualizar</button></div>');
   }
   function _irPeriodo(){
@@ -231,10 +240,29 @@
     const sen=(document.getElementById('gsync-sen').value||'');
     if(cpf.replace(/\D/g,'').length!==11){ _msg('Informe um CPF válido.'); return; }
     if(sen.length<3){ _msg('Informe a senha.'); return; }
-    _msg('Validando no GAIA e salvando…');
+    _msg('Conferindo no GAIA e salvando…');
     const { http, j } = await _post('salvar_cred', { cpf, senha: sen });
     if(http!==200 || j.ok===false){ _msg('❌ '+(j.erro||('Erro '+http))); return; }
+    if(_credModo==='editar'){
+      // atualização/correção: confirma e oferece atualizar agora (sem forçar)
+      _open('<h3>✅ Acesso atualizado</h3><div class="sub">Sua credencial do GAIA foi conferida e salva com sucesso. Você já pode atualizar os dados do GAIA quando quiser.</div>'
+        +'<div class="row"><button onclick="GaiaSync._close()">Fechar</button><button class="gold" onclick="GaiaSync._irAtualizar()">Atualizar do GAIA agora</button></div>');
+      return;
+    }
     _telaProgresso(); _executar(_pend);
+  }
+  function _irAtualizar(){ _telaPeriodo(_pend||{}); }
+
+  // Mostra erro da sincronização e, se parecer problema de credencial, oferece correção.
+  function _erroSync(erro){
+    _busy(false);
+    const txt=String(erro||'Erro');
+    _msg('❌ '+_e(txt));
+    const credFail=/login|senha|credenc|autentic|recadastr|recusad|inv[aá]lid|usu[aá]rio|401|403|428|502/i.test(txt);
+    const bx=document.getElementById('gsync-bx'); const row=bx&&bx.querySelector('.row');
+    if(row) row.innerHTML = credFail
+      ? '<button onclick="GaiaSync._close()">Fechar</button><button class="gold" onclick="GaiaSync.alterarCredencial()">🔐 Corrigir meu acesso</button>'
+      : '<button onclick="GaiaSync._close()">Fechar</button>';
   }
 
   async function _executar(opts){
@@ -243,14 +271,14 @@
       _msg('Gerando o Relatório Unificado da 3ª Cia no GAIA…');
       let r=await _post('sincronizar', {de:_pend.de, ate:_pend.ate});
       if(r.http===428 || (r.j&&r.j.precisaCadastrar)){ _busy(false); _telaCadastro('Cadastre seu acesso do GAIA para continuar.'); return; }
-      if(r.http!==200 || r.j.ok===false){ _busy(false); _msg('❌ '+(r.j.erro||('Erro '+r.http))); return; }
+      if(r.http!==200 || r.j.ok===false){ _erroSync(r.j.erro||('Erro '+r.http)); return; }
       // ainda gerando? faz poll chamando 'baixar' com o ticket
       let tentativas=0; const ticket=r.j.ticket;
       while(r.j.pronto===false && tentativas<40){
         tentativas++; _msg(`Gerando no GAIA… (${r.j.status||'processando'})`);
         await new Promise(s=>setTimeout(s,4000));
         r=await _post('baixar', { ticket });
-        if(r.http!==200 || r.j.ok===false){ _busy(false); _msg('❌ '+(r.j.erro||('Erro '+r.http))); return; }
+        if(r.http!==200 || r.j.ok===false){ _erroSync(r.j.erro||('Erro '+r.http)); return; }
       }
       if(!r.j.xlsxBase64){ _busy(false); _msg('❌ O relatório não ficou pronto a tempo. Tente de novo em instantes.'); return; }
       _msg('Relatório recebido. Importando…');
@@ -264,8 +292,10 @@
 
   window.GaiaSync = {
     atualizar: function(opts){ _telaPeriodo(opts||{}); },
-    cadastrar: function(opts){ _pend=opts||{}; _telaCadastro(); },
+    cadastrar: function(opts){ _pend=opts||{}; _telaCadastro('', 'novo'); },
+    // Atualizar/corrigir a credencial já cadastrada (senha mudou no GAIA ou errou no 1º acesso).
+    alterarCredencial: function(opts){ if(opts) _pend=opts; _telaCadastro('', 'editar'); },
     importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos
-    _salvar, _irPeriodo, _close
+    _salvar, _irPeriodo, _irAtualizar, _close
   };
 })();
