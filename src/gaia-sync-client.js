@@ -212,7 +212,11 @@
     _open('<h3>'+titulo+'</h3><div class="sub">'+sub+'</div>'
       +(aviso?`<div class="sub" style="color:var(--warn,#ffb74d)">${_e(aviso)}</div>`:'')
       +'<label>CPF</label><input id="gsync-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">'
-      +'<label>Senha do GAIA</label><input id="gsync-sen" type="password" placeholder="sua senha do portal" autocomplete="off">'
+      +'<label>Senha do GAIA</label>'
+      +'<div style="position:relative">'
+        +'<input id="gsync-sen" type="password" placeholder="sua senha do portal" autocomplete="off" style="padding-right:44px">'
+        +'<button type="button" id="gsync-eye" onclick="GaiaSync._toggleSenha()" title="Mostrar/ocultar senha" aria-label="Mostrar senha" style="position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:transparent;padding:4px 8px;cursor:pointer;font-size:17px;line-height:1;color:var(--text-muted,#aaa)">👁</button>'
+      +'</div>'
       +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
       +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._salvar()">'+btnLbl+'</button></div>');
   }
@@ -252,6 +256,15 @@
     _telaProgresso(); _executar(_pend);
   }
   function _irAtualizar(){ _telaPeriodo(_pend||{}); }
+  // Mostrar/ocultar a senha digitada (conferência).
+  function _toggleSenha(){
+    const i=document.getElementById('gsync-sen'), b=document.getElementById('gsync-eye');
+    if(!i) return;
+    const mostrar = i.type==='password';
+    i.type = mostrar ? 'text' : 'password';
+    if(b){ b.textContent = mostrar ? '🙈' : '👁'; b.setAttribute('aria-label', mostrar ? 'Ocultar senha' : 'Mostrar senha'); }
+    try{ i.focus(); }catch(e){}
+  }
 
   // Mostra erro da sincronização e, se parecer problema de credencial, oferece correção.
   function _erroSync(erro){
@@ -296,6 +309,6 @@
     // Atualizar/corrigir a credencial já cadastrada (senha mudou no GAIA ou errou no 1º acesso).
     alterarCredencial: function(opts){ if(opts) _pend=opts; _telaCadastro('', 'editar'); },
     importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos
-    _salvar, _irPeriodo, _irAtualizar, _close
+    _salvar, _irPeriodo, _irAtualizar, _toggleSenha, _close
   };
 })();
