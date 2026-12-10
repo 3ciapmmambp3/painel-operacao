@@ -444,7 +444,33 @@ function _tplDemanda(kind, N, muni, demandante){
     default: return `- Atender DENÚNCIA Nº ${N} — 3ª CIA PM MAmb${M}\n- Constar o nº da denúncia no histórico do REDS.\n- ID da Demanda: ${N} - Demandante: ${demandante||'Cidadão'} - Tipo de Demanda: Extraordinária - Denúncia\n(###### LANÇAR NO GAIA ######)`;
   }
 }
-function textoDaDemanda(p){ return _tplDemanda(p.tipo==='requisicao'?'requisicao':'denuncia', p.numero, p.municipio, p.origem); }
+function textoDaDemanda(p){
+  let t=_tplDemanda(p.tipo==='requisicao'?'requisicao':'denuncia', p.numero, p.municipio, p.origem);
+  // Natureza da demanda (tema/objeto) no texto — inserida antes da linha "(### LANÇAR…)".
+  const nat=((p.tema||'')+((p.tema&&p.objeto)?' — ':'')+(p.objeto||'')).trim();
+  if(nat){ const L=t.split('\n'); const last=L.length-1;
+    if(/^\s*\(/.test(L[last])) L.splice(last,0,'- Natureza: '+nat); else L.push('- Natureza: '+nat);
+    t=L.join('\n'); }
+  return t;
+}
+// Datas auxiliares p/ as pendências de visita/operação
+function _cpHojeISO(){ return new Date(Date.now()-3*3600*1000).toISOString().slice(0,10); }
+function _cpBr(iso){ iso=String(iso||'').slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(iso)?(iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4)):''; }
+// Texto padrão de VISITA TRANQUILIZADORA pendente (vítima de crime sem visita)
+function _tplVisita(v){
+  const N=v.reds||''; const M=v.municipio?(' — '+v.municipio):''; const nat=(v.natureza||'').trim();
+  return `- Realizar VISITA TRANQUILIZADORA à vítima — REDS Nº ${N}${M}\n`
+    + `- Indicador: ${v.ind||''}${nat?(' — '+nat):''}\n`
+    + `- Há ${v.dias} dia(s) sem visita (desde o fato).\n`
+    + `- Registrar a visita no GAIA (gerar RAT) e vincular ao REDS do crime.\n(*** GERAR RAT NO GAIA ***)`;
+}
+// Texto padrão de OPERAÇÃO vigente (campanha do calendário a realizar)
+function _tplOperacao(o){
+  const per=(o.inicio&&o.final)?(' (período '+_cpBr(o.inicio)+' a '+_cpBr(o.final)+')'):'';
+  return `- Executar ações da OPERAÇÃO "${o.nome}"${per}\n`
+    + `- Intensificar o policiamento ambiental conforme o planejamento da operação.\n`
+    + `- Registrar as ações no GAIA e no Relatório de Serviço (vincular a operação).`;
+}
 async function carregarPendentes(){
   PEND=[]; const grup=document.getElementById('grupamento').value;
   if(!grup) return {erro:'Selecione primeiro o grupamento (acima) para listar as pendentes dele.'};
@@ -578,6 +604,34 @@ async function carregarPendentes(){
       });
     }
   }catch(e){}
+  // 4) Extras (RPC cartao_extras_pendentes): VISITAS pendentes (crimes com
+  //    vítima IMV/CVPE/CVPA/IF sem visita vinculada) + "dias sem operação" do
+  //    grupamento. Operações vigentes vêm do calendário (OPERACOES).
+  try{
+    const rx=await fetch(`${API}/rest/v1/rpc/cartao_extras_pendentes`,{method:'POST',headers:H,
+      body:JSON.stringify({p_token:S.token, p_gprs:gprs, p_grupamento:grup, p_dias:90})});
+    if(rx.ok){
+      const jx=await rx.json()||{};
+      (Array.isArray(jx.visitas)?jx.visitas:[]).forEach(v=>{
+        PEND.push({tipo:'visita', tipoLabel:'🤝 Visita Tranquilizadora', numero:v.reds||'',
+          texto:_tplVisita(v), resumo:(v.ind?('['+v.ind+'] '):'')+(v.natureza||''),
+          municipio:v.municipio||'', endereco:'', situacao:'', prazo:null, anexos:[],
+          fonte:'painel', folder:null, id:null, ind:v.ind||'',
+          diasBadge:{dias:v.dias, kind:'visita'}});
+      });
+      // Operações VIGENTES/futuras (final >= hoje) — "dias sem operação" é do grupamento (mesmo p/ todas).
+      try{ await _opReady; }catch(e){}
+      const hoje=_cpHojeISO();
+      const dso=(jx.dias_sem_operacao!=null)?jx.dias_sem_operacao:null;
+      (OPERACOES||[]).filter(o=>!o.final || o.final>=hoje).forEach(o=>{
+        PEND.push({tipo:'operacao', tipoLabel:'🎯 Operação', numero:o.nome,
+          texto:_tplOperacao(o), resumo:(o.inicio&&o.final)?('Período: '+_cpBr(o.inicio)+' a '+_cpBr(o.final)):'',
+          municipio:'', endereco:'', situacao:'', prazo:o.final||null, anexos:[],
+          fonte:'painel', folder:null, id:null,
+          diasBadge:(dso!=null?{dias:dso, kind:'operacao'}:null)});
+      });
+    }
+  }catch(e){}
   if(!PEND.length && erroP) return {erro:erroP};
   return {};
 }
@@ -699,6 +753,16 @@ function _prazoBucket(prazo){
 }
 let PPRAZO='';
 function setPPrazo(k){ PPRAZO=(PPRAZO===k?'':k); PNEAR=null; renderPendentes(); }
+// Selo "há X dias sem visita / sem operação" (envelhecimento). Cores por urgência.
+function _diasTag(b){
+  if(!b || b.dias==null || isNaN(b.dias)) return '';
+  const d=b.dias; let bg,fg;
+  if(d>=30){ bg='rgba(255,107,107,.16)'; fg='#ff6b6b'; }
+  else if(d>=10){ bg='rgba(255,167,38,.16)'; fg='#ffa726'; }
+  else { bg='rgba(102,187,106,.16)'; fg='#66bb6a'; }
+  const txt = (b.kind==='operacao') ? `há ${d} dia(s) sem operação` : `há ${d} dia(s) sem visita`;
+  return ` <span style="display:inline-block;padding:1px 8px;border-radius:9px;background:${bg};color:${fg};font-size:10.5px;font-weight:700;vertical-align:middle;white-space:nowrap">${txt}</span>`;
+}
 function renderPendentes(){
   const box=document.getElementById('plista');
   const ja=new Set(DEM.filter(d=>d.origem).map(d=>d.origem.tipo+':'+d.origem.numero));
@@ -736,7 +800,7 @@ function renderPendentes(){
     }
     return `<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border-mid);border-radius:8px;padding:10px 12px;margin-bottom:8px;${dup?'opacity:.5':''}">
       <input type="checkbox" data-i="${i}" ${dup?'disabled':''} ${PSEL.has(i)?'checked':''} onchange="togglePSel(${i},this.checked)" style="margin-top:3px;width:auto">
-      <span><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 <b>'+_esc(p.municipio)+'</b>'):''}${p.operacao?(' <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#c9a227;color:#1a1200;font-size:10.5px;font-weight:800;vertical-align:middle">'+_esc(p.operacao)+'</span>'):''}${near}${_prazoTag(p.prazo)}${p.situacao?(' · '+_esc(p.situacao)):''}${(Array.isArray(p.anexos)&&p.anexos.length)?(' · 📎 '+p.anexos.length+' anexo(s)'):''}${dup?' · <i>já no cartão</i>':''}<br>
+      <span><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 <b>'+_esc(p.municipio)+'</b>'):''}${p.operacao?(' <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#c9a227;color:#1a1200;font-size:10.5px;font-weight:800;vertical-align:middle">'+_esc(p.operacao)+'</span>'):''}${near}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${p.situacao?(' · '+_esc(p.situacao)):''}${(Array.isArray(p.anexos)&&p.anexos.length)?(' · 📎 '+p.anexos.length+' anexo(s)'):''}${dup?' · <i>já no cartão</i>':''}<br>
       ${p.resumo?`<span style="font-size:12px;color:var(--text-muted)">${_esc(p.resumo.slice(0,160))}</span><br>`:''}
       ${p.endereco?`<span style="font-size:11px;color:var(--text-hint)">📍 ${_esc(p.endereco)}</span>`:''}</span></label>`;
   }).join('') : '<div class="hint">Nenhuma pendente'+(PNEAR?' próxima':' deste tipo')+'.</div>';
