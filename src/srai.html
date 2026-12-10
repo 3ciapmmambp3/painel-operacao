@@ -405,19 +405,25 @@ function aplicarPermissoes(){
 function setEscopo(e){ F_ESCOPO=e; PAGINA=1; montarChips(); atualizarKpis(); render(); }
 function montarChips(){
   const el=document.getElementById('escopo-chips'); if(!el) return;
-  const nMin=DADOS.filter(d=>d.eh_minha).length, nTot=DADOS.length;
+  // conta já respeitando os demais filtros (grupamento/data/situação/tipo/busca),
+  // p/ os chips baterem com os cards e não confundir quando há filtro ativo.
+  const uni=baseSet(false);
+  const nMin=uni.filter(d=>d.eh_minha).length, nTot=uni.length;
   const chip=(e,lab,n)=>`<button class="chipsc${F_ESCOPO===e?' on':''}" onclick="setEscopo('${e}')">${lab} <b>${n}</b></button>`;
   let html;
   if(EH_PEL){
-    const nPel=DADOS.filter(d=>d.eh_pelotao).length;
-    const nMP=DADOS.filter(d=>d.eh_minha||d.eh_pelotao).length;
+    const nPel=uni.filter(d=>d.eh_pelotao).length;
+    const nMP=uni.filter(d=>d.eh_minha||d.eh_pelotao).length;
     html=chip('minhas_pelotao','Minhas + pelotão',nMP)+chip('minhas','Só as minhas',nMin)+chip('pelotao','Do pelotão',nPel);
   }else{
-    const nEq=DADOS.filter(d=>d.eh_equipe).length;
-    const nME=DADOS.filter(d=>d.eh_minha||d.eh_equipe).length;
+    const nEq=uni.filter(d=>d.eh_equipe).length;
+    const nME=uni.filter(d=>d.eh_minha||d.eh_equipe).length;
     html=chip('minhas_equipe','Minhas + equipe',nME)+chip('minhas','Só as minhas',nMin)+chip('equipe','Da equipe',nEq);
   }
-  if(VE_TUDO) html+=chip('todas',IS_GESTOR?'Todas (gestão)':'Toda a Cia',nTot);
+  // Rótulo do chip "tudo": quando há filtro de grupamento ativo, não é "a Cia toda"
+  const grupAtivo=(document.getElementById('f-grup')||{}).value;
+  const labTudo = IS_GESTOR ? (grupAtivo?'Todas':'Todas (gestão)') : (grupAtivo?'Todas do filtro':'Toda a Cia');
+  if(VE_TUDO) html+=chip('todas',labTudo,nTot);
   el.innerHTML=html;
 }
 
@@ -561,7 +567,9 @@ async function _ultimaImp(){
 }
 
 // Conjunto base: TODOS os filtros locais MENOS o status (p/ os KPIs refletirem o escopo).
-function baseSet(){
+// aplicarEscopo=false → ignora só o chip de escopo (usado p/ CONTAR os chips já
+// respeitando os demais filtros: grupamento/data/situação/tipo/busca).
+function baseSet(aplicarEscopo=true){
   const q=document.getElementById('f-busca').value.trim();
   const qd=_digs(q);
   const sit=document.getElementById('f-sit').value;
@@ -570,11 +578,13 @@ function baseSet(){
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
   return DADOS.filter(d=>{
     if(_DL_AUTOS && _DL_AUTOS.length && !_DL_AUTOS.includes(_digs(d.numero_auto))) return false;
-    if(F_ESCOPO==='minhas' && !d.eh_minha) return false;
-    if(F_ESCOPO==='equipe' && !d.eh_equipe) return false;
-    if(F_ESCOPO==='minhas_equipe' && !(d.eh_minha||d.eh_equipe)) return false;
-    if(F_ESCOPO==='pelotao' && !d.eh_pelotao) return false;
-    if(F_ESCOPO==='minhas_pelotao' && !(d.eh_minha||d.eh_pelotao)) return false;
+    if(aplicarEscopo){
+      if(F_ESCOPO==='minhas' && !d.eh_minha) return false;
+      if(F_ESCOPO==='equipe' && !d.eh_equipe) return false;
+      if(F_ESCOPO==='minhas_equipe' && !(d.eh_minha||d.eh_equipe)) return false;
+      if(F_ESCOPO==='pelotao' && !d.eh_pelotao) return false;
+      if(F_ESCOPO==='minhas_pelotao' && !(d.eh_minha||d.eh_pelotao)) return false;
+    }
     if(sit && d.situacao!==sit) return false;
     if(tipo && _tipoFam(d.tipo_cientificacao)!==_tipoFam(tipo)) return false;
     const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
@@ -595,7 +605,7 @@ function atualizarKpis(){
   document.getElementById('k-pend').textContent=base.filter(d=>d.status==='pendente').length;
   document.getElementById('k-conc').textContent=base.filter(d=>d.status==='concluido').length;
 }
-function aplicarFiltroLocal(){ PAGINA=1; atualizarKpis(); render(); }
+function aplicarFiltroLocal(){ PAGINA=1; montarChips(); atualizarKpis(); render(); }
 function filtrados(){ return baseSet().filter(d=> !F_STATUS || d.status===F_STATUS); }
 
 function render(){
