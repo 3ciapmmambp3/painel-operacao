@@ -352,23 +352,37 @@ function podeSrai(s){
 }
 
 let DADOS=[], PAGINA=1, F_STATUS='', F_SIT='', F_TIPO='', _debT=null;
-let IS_GESTOR=false, F_ESCOPO='', _escopoInit=false;
+let IS_GESTOR=false, VE_TUDO=false, EH_PEL=false, F_ESCOPO='', _escopoInit=false;
 const POR_PAG=15;
 // quem pode ATUALIZAR do GAIA (SRAI / Cmt Cia / Admin / Aux P3). Ver = todos.
 function podeAtualizarGaia(s){ if(!s) return false; const f=(s.funcao||'').toLowerCase(); return s.nivel_acesso==='admin_geral' || /srai/.test(f) || (/(cmt|comandante)/.test(f) && /\bcia\b/.test(f)) || /\bp3\b/.test(f); }
 function aplicarPermissoes(){
   document.querySelectorAll('[data-gest]').forEach(el=>{ el.style.display = IS_GESTOR?'':'none'; });
   document.querySelectorAll('[data-gaia]').forEach(el=>{ el.style.display = podeAtualizarGaia(sessao)?'':'none'; });
-  const sc=document.getElementById('scope-txt'); if(sc) sc.innerHTML = IS_GESTOR ? 'Visão da Companhia — <b>todos os grupamentos</b>' : 'Você vê <b>os seus autos e os da sua equipe</b> (somente leitura).';
+  const sc=document.getElementById('scope-txt');
+  if(sc){
+    if(IS_GESTOR)      sc.innerHTML='Visão da Companhia — <b>todos os grupamentos</b>';
+    else if(VE_TUDO)   sc.innerHTML='Você vê <b>toda a Companhia</b> (somente leitura).';
+    else if(EH_PEL)    sc.innerHTML='Você vê <b>todos os grupamentos do seu pelotão</b> (somente leitura).';
+    else               sc.innerHTML='Você vê <b>os seus autos e os da sua equipe</b> (somente leitura).';
+  }
 }
 function setEscopo(e){ F_ESCOPO=e; PAGINA=1; montarChips(); atualizarKpis(); render(); }
 function montarChips(){
   const el=document.getElementById('escopo-chips'); if(!el) return;
-  const nMin=DADOS.filter(d=>d.eh_minha).length, nEq=DADOS.filter(d=>d.eh_equipe).length;
-  const nME=DADOS.filter(d=>d.eh_minha||d.eh_equipe).length, nTot=DADOS.length;
+  const nMin=DADOS.filter(d=>d.eh_minha).length, nTot=DADOS.length;
   const chip=(e,lab,n)=>`<button class="chipsc${F_ESCOPO===e?' on':''}" onclick="setEscopo('${e}')">${lab} <b>${n}</b></button>`;
-  let html=chip('minhas_equipe','Minhas + equipe',nME)+chip('minhas','Só as minhas',nMin)+chip('equipe','Da equipe',nEq);
-  if(IS_GESTOR) html+=chip('todas','Todas (gestão)',nTot);
+  let html;
+  if(EH_PEL){
+    const nPel=DADOS.filter(d=>d.eh_pelotao).length;
+    const nMP=DADOS.filter(d=>d.eh_minha||d.eh_pelotao).length;
+    html=chip('minhas_pelotao','Minhas + pelotão',nMP)+chip('minhas','Só as minhas',nMin)+chip('pelotao','Do pelotão',nPel);
+  }else{
+    const nEq=DADOS.filter(d=>d.eh_equipe).length;
+    const nME=DADOS.filter(d=>d.eh_minha||d.eh_equipe).length;
+    html=chip('minhas_equipe','Minhas + equipe',nME)+chip('minhas','Só as minhas',nMin)+chip('equipe','Da equipe',nEq);
+  }
+  if(VE_TUDO) html+=chip('todas',IS_GESTOR?'Todas (gestão)':'Toda a Cia',nTot);
   el.innerHTML=html;
 }
 
@@ -454,7 +468,9 @@ async function carregar(){
     if(!r.ok || j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
     DADOS = j.rows||[];
     IS_GESTOR = (j.gestor!==false);
-    if(!_escopoInit){ F_ESCOPO = IS_GESTOR?'todas':'minhas_equipe'; _escopoInit=true; aplicarPermissoes(); }
+    VE_TUDO   = IS_GESTOR || (j.ve_tudo===true);           // gestor (edita) ou Cmt de Pelotão (só vê a Cia)
+    EH_PEL    = (sessao&&sessao.nivel_acesso==='admin_pelotao') && !VE_TUDO;  // Aux de Pelotão: vê o pelotão
+    if(!_escopoInit){ F_ESCOPO = VE_TUDO?'todas':(EH_PEL?'minhas_pelotao':'minhas_equipe'); _escopoInit=true; aplicarPermissoes(); }
     montarChips();
     await carregarRefs();
     PAGINA=1; atualizarKpis(); render();
@@ -522,6 +538,8 @@ function baseSet(){
     if(F_ESCOPO==='minhas' && !d.eh_minha) return false;
     if(F_ESCOPO==='equipe' && !d.eh_equipe) return false;
     if(F_ESCOPO==='minhas_equipe' && !(d.eh_minha||d.eh_equipe)) return false;
+    if(F_ESCOPO==='pelotao' && !d.eh_pelotao) return false;
+    if(F_ESCOPO==='minhas_pelotao' && !(d.eh_minha||d.eh_pelotao)) return false;
     if(sit && d.situacao!==sit) return false;
     if(tipo && _tipoFam(d.tipo_cientificacao)!==_tipoFam(tipo)) return false;
     const dt=String(d.data_relatorio||d.data_auto||'').slice(0,10);
