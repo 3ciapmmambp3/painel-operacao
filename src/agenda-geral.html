@@ -191,7 +191,10 @@
         <select id="f-prioridade"><option value="alta">Alta</option><option value="media" selected>Média</option><option value="baixa">Baixa</option></select>
       </div>
     </div>
-    <div class="fg"><label>Quando (data e hora)</label><input type="datetime-local" id="f-prazo"></div>
+    <div class="fg"><label>Quando (prazo — data e hora)</label><input type="datetime-local" id="f-prazo"></div>
+    <div class="fg"><label>Começar a me lembrar em <span style="font-weight:400;opacity:.7;">(opcional)</span></label>
+      <input type="date" id="f-lembrar">
+      <div id="f-lembrar-hint" style="font-size:11px;color:var(--text-muted);margin-top:5px;line-height:1.5;">Deixe em branco para lembrar só no prazo. Se preencher, o celular avisa <b>todo dia</b> dessa data até o prazo.</div></div>
     <div class="fg"><label>Observação</label><textarea id="f-observacao" placeholder="Detalhes (opcional)"></textarea></div>
     <div class="mdl-acoes">
       <button class="btn-outline" id="f-excluir" onclick="excluirLembrete()" style="margin-right:auto;display:none;color:#ef5350;border-color:rgba(239,83,80,.4);">🗑 Excluir</button>
@@ -472,6 +475,9 @@ function evCard(e){
   const atras = e.quando && e.status!=='concluida' && new Date(e.quando.getFullYear(),e.quando.getMonth(),e.quando.getDate())<hoje;
   const quando = e.quando ? (fmtData(e.quando)+(e.temHora?' '+fmtHora(e.quando):'')) : 'sem data';
   const mt=[`<span class="${atras?'atras':''}">📅 ${quando}${atras?' (vencido)':''}</span>`];
+  const dLem = e.editavel && e.raw && e.raw.lembrar_de ? parseData(e.raw.lembrar_de) : null;
+  if(dLem && e.quando && e.status!=='concluida' && new Date(dLem.getFullYear(),dLem.getMonth(),dLem.getDate())<new Date(e.quando.getFullYear(),e.quando.getMonth(),e.quando.getDate()))
+    mt.push(`<span style="color:#9b8a5c;">🔁 lembra todo dia desde ${fmtData(dLem)}</span>`);
   if(e.sub) mt.push(`<span>${esc(e.sub)}</span>`);
   if(e.prioridade && e.editavel) mt.push(`<span>Prioridade: ${PR_LABEL[e.prioridade]||e.prioridade}</span>`);
   let acoes='';
@@ -530,6 +536,8 @@ function abrirModal(raw, diaStr){
   if(ed && raw.prazo) prazoVal = toLocalInput(parseData(raw.prazo));
   else if(diaStr){ prazoVal = diaStr+'T08:00'; }
   document.getElementById('f-prazo').value = prazoVal;
+  const dLem = ed && raw.lembrar_de ? parseData(raw.lembrar_de) : null;
+  document.getElementById('f-lembrar').value = dLem ? ymd(dLem) : '';
   document.getElementById('f-excluir').style.display = ed ? '' : 'none';
   const m=document.getElementById('mmsg'); m.className='mmsg'; m.textContent='';
   document.getElementById('ov').classList.add('show');
@@ -541,12 +549,18 @@ async function salvar(){
   const msg=document.getElementById('mmsg');
   if(!titulo){ msg.className='mmsg err'; msg.textContent='Informe o que você quer lembrar.'; return; }
   const v=document.getElementById('f-prazo').value;
+  // "Lembrar a partir de": só vale com prazo. Guarda ao MEIO-DIA local p/ a data não
+  // escorregar 1 dia por fuso (o feed usa só a parte da data, em BRT).
+  const lv=document.getElementById('f-lembrar').value;
+  let lembrar_de='';
+  if(lv && v){ const [ly,lm,ld]=lv.split('-').map(Number); lembrar_de=new Date(ly,lm-1,ld,12,0,0).toISOString(); }
   const dados={
     id: document.getElementById('f-id').value || '',
     titulo,
     tipo: document.getElementById('f-tipo').value,
     prioridade: document.getElementById('f-prioridade').value,
     prazo: v ? new Date(v).toISOString() : '',
+    lembrar_de: lembrar_de,
     observacao: document.getElementById('f-observacao').value.trim()
   };
   const btn=document.getElementById('f-salvar'); btn.disabled=true; btn.textContent='Salvando…';
