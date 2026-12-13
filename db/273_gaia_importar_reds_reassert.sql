@@ -22,6 +22,12 @@ alter table public.gaia_atos           add column if not exists numero_reds text
 alter table public.gaia_fiscalizacoes  add column if not exists numero_reds text;
 alter table public.gaia_atos           add column if not exists data_ai date;
 
+-- DROP antes de recriar: evita o erro "cannot change name of input parameter"
+-- (se a função viva foi criada com outro nome de parâmetro, o create or replace
+-- falharia e reverteria o script inteiro, deixando a versão antiga sem REDS).
+drop function if exists public.gaia_importar(uuid, jsonb);
+drop function if exists public.gaia_fisc_importar(uuid, jsonb);
+
 -- ── gaia_importar: numero_reds + data_ai (igual ao db/265) ───────────────
 create or replace function public.gaia_importar(p_token uuid, p_linhas jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
