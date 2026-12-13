@@ -70,8 +70,9 @@
     const apr=_idxAto(_sheet(wb,'apreens'));
     const anx=_idxAto(_sheet(wb,'anexo'));   // REDS (NUMERACAO_DOCUMENTO) + bioma
     const cien=_idxAto(_sheet(wb,'cientific'));   // tipo/status de cientificação
+    const notf=_idxAto(_sheet(wb,'auto de notific'));   // Auto de Notificação (prazos, local, responsável)
     setSt(`Lidos ${atos.length} atos de fiscalização…`);
-    const fisc=[]; const payload=[]; let fora=0;
+    const fisc=[]; const payload=[]; const notif=[]; let fora=0;
     for(const a of atos){
       const num=String(_g(a,'num_ato_fisc')||'').trim(); if(!num) continue;
       const uni=String(_g(a,'unidade do respons')||_g(a,'unidade')||'').trim();
@@ -83,7 +84,17 @@
       const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{}, envR=(env.get(num)||[])[0]||{}, aprR=(apr.get(num)||[])[0]||{};
       const aiRows=ais.get(num)||[]; const ai0=aiRows[0]||{};
       const anxRows=anx.get(num)||[];
-      const reds=(anxRows.map(x=>String(_g(x,'numeracao_documento')||'').trim()).find(v=>/^\d{4}-\d{9}-\d{3}$/.test(v)))||'';
+      // REDS do anexo: prioriza a linha cujo TIPO é "REDS/Boletim de Ocorrência"
+      // (coluna TIPO_DOCUMENTO_ANEXO), normaliza espaços e aceita o formato
+      // AAAA-NNNNNNNNN-NNN. Fallback: qualquer NUMERACAO_DOCUMENTO com cara de
+      // REDS (planilhas antigas em que o TIPO não vinha preenchido).
+      const _redsFmt=v=>/^\d{4}-\d{9}-\d{3}$/.test(v);
+      const _anxReds=anxRows.map(x=>({
+        tipo:_na(_g(x,'tipo_documento_anexo')||_g(x,'tipo_documento')||''),
+        num:String(_g(x,'numeracao_documento')||'').replace(/\s+/g,'').trim()
+      }));
+      const reds=((_anxReds.find(r=>/reds|boletim/.test(r.tipo) && r.num)||{}).num)
+                 || (_anxReds.map(r=>r.num).find(_redsFmt)) || '';
       const bioma=(anxRows.map(x=>String(_g(x,'bioma')||'').trim()).find(Boolean))||String(_g(atvR,'bioma')||'').trim();
       const cienRows=cien.get(num)||[];
       // aba Cientificação inteira (todas as linhas do ato)
@@ -138,9 +149,30 @@
           status_af:'', status_ai:String(_g(ai,'status_ai')||'').trim(), valoracao_bem:''
         }));
       }
+      // Auto(s) de Notificação deste ato — chave NUM_NOTIFICACAO (+ NUM_ATO_FISC).
+      for(const nt of (notf.get(num)||[])){
+        const numnot=String(_g(nt,'num_notificacao')||'').trim(); if(!numnot) continue;
+        const respNome=String(_g(nt,'responsavel_lavratura')||'').trim();
+        const respMil=respNome?_casar(respNome):null;
+        notif.push({
+          num_notificacao:numnot, num_ato_fisc:num, numero_reds:reds,
+          fiscalizado:String(_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
+          doc_fiscalizado:String(_g(ai0,'doc_fiscalizado')||_g(envR,'cpf')||'').trim(),
+          municipio:String(_g(nt,'local_lavratura')||_g(a,'local_fiscalizacao')||'').trim(),
+          data_notificacao:_dataISO(_g(nt,'data_lavratura')||_g(nt,'data_notificacao')||_g(a,'data_abertura')),
+          prazo_reg:_dataISO(_g(nt,'prazo_reg')),
+          prazo_comp:_dataISO(_g(nt,'prazo_comp')),
+          local_apresentacao:String(_g(nt,'local_apresentacao_comprovacao')||'').trim(),
+          descricao_not:String(_g(nt,'descricao_not')||'').trim(),
+          local_lavratura:String(_g(nt,'local_lavratura')||'').trim(),
+          responsavel_lavratura:respNome,
+          responsavel_matricula:respMil?respMil.matricula:'',
+          militares:mil, grupamentos:grps, raw:{}
+        });
+      }
     }
-    if(!fisc.length && !payload.length){ setSt('Nenhum ato da 3ª Cia encontrado.'); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:atos.length}; }
-    return await _gravar(fisc, payload, fora, atos.length, setSt);
+    if(!fisc.length && !payload.length && !notif.length){ setSt('Nenhum ato da 3ª Cia encontrado.'); return {ins:0,upd:0,encontrados:0,fisc:0,notif:0,semMil:fora,lidas:atos.length}; }
+    return await _gravar(fisc, payload, notif, fora, atos.length, setSt);
   }
 
   // ── legado: UNIFICADO (uma aba só, colunas GCOL) ──
@@ -164,11 +196,11 @@
       if(o.num_ai) payload.push(o);
     }
     if(!payload.length && !fisc.length){ setSt(`Nenhum ato da 3ª Cia (${rows.length} lidas).`); return {ins:0,upd:0,encontrados:0,fisc:0,semMil:fora,lidas:rows.length}; }
-    return await _gravar(fisc, payload, fora, rows.length, setSt);
+    return await _gravar(fisc, payload, [], fora, rows.length, setSt);
   }
 
-  // ── grava os dois: gaia_fiscalizacoes (todos) + gaia_atos (com AI) ──
-  async function _gravar(fisc, payload, fora, lidas, setSt){
+  // ── grava: gaia_fiscalizacoes (todos) + gaia_atos (com AI) + gaia_notificacoes ──
+  async function _gravar(fisc, payload, notif, fora, lidas, setSt){
     for(let i=0;i<fisc.length;i+=200){
       const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_fisc_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:fisc.slice(i,i+200)})});
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
@@ -180,7 +212,18 @@
       const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
       ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando autos… ${Math.min(i+200,payload.length)}/${payload.length}`);
     }
-    return {ins,upd,encontrados:payload.length,fisc:fisc.length,semMil:fora,lidas};
+    // Notificações: tolerante a falha — se a migração db/268 (gaia_notif_importar)
+    // ainda não estiver aplicada, NÃO quebra o import de autos/fiscalizações.
+    notif=notif||[]; let nIns=0,nUpd=0, notifErr='';
+    for(let i=0;i<notif.length;i+=200){
+      try{
+        const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_notif_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:notif.slice(i,i+200)})});
+        const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+        nIns+=j.inseridos||0; nUpd+=j.atualizados||0; setSt(`Gravando notificações… ${Math.min(i+200,notif.length)}/${notif.length}`);
+      }catch(e){ notifErr=String(e&&e.message||e); break; }
+    }
+    if(notifErr) try{ console.warn('[GaiaSync] notificações não gravadas:', notifErr); }catch(_){}
+    return {ins,upd,encontrados:payload.length,fisc:fisc.length,notif:notif.length,notifIns:nIns,notifUpd:nUpd,notifErr,semMil:fora,lidas};
   }
 
   // ── UI (modal próprio, injetado) ──
