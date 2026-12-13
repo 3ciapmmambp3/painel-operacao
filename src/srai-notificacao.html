@@ -327,24 +327,31 @@ function renderAnx(){
 }
 function rmAnx(i){ ANEXOS.splice(i,1); renderAnx(); }
 
-async function uploadAnexo(f){
-  const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(),60000);
-  try{
-    const b64=await _fileB64(f);
-    const r=await fetch(SRAI_ANEXO_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify({action:'upload',name:f.name,mime:f.type||'application/octet-stream',dataBase64:b64,secret:SRAI_ANEXO_SECRET}),signal:ctrl.signal});
-    clearTimeout(tmo);
-    let j={}; try{ j=await r.json(); }catch(_){ }
-    if(!r.ok || !j.ok) throw new Error((j&&j.erro)||('HTTP '+r.status));
-    return { link:(j.web_view_link||j.download_link), path:j.id, nome:j.nome||f.name };
-  }catch(e){ clearTimeout(tmo); throw new Error(e.name==='AbortError'?'Drive demorou demais':e.message); }
+async function uploadAnexo(f, onTent){
+  // Apps Script às vezes falha na 1ª tentativa (cold start / redirecionamento) — tenta até 3x.
+  const b64=await _fileB64(f);
+  let ultimoErro='';
+  for(let tent=1; tent<=3; tent++){
+    if(onTent && tent>1) try{ onTent(tent); }catch(_){}
+    const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(),60000);
+    try{
+      const r=await fetch(SRAI_ANEXO_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify({action:'upload',name:f.name,mime:f.type||'application/octet-stream',dataBase64:b64,secret:SRAI_ANEXO_SECRET}),signal:ctrl.signal});
+      clearTimeout(tmo);
+      let j={}; try{ j=await r.json(); }catch(_){ }
+      if(!r.ok || !j.ok) throw new Error((j&&j.erro)||('HTTP '+r.status));
+      return { link:(j.web_view_link||j.download_link), path:j.id, nome:j.nome||f.name };
+    }catch(e){ clearTimeout(tmo); ultimoErro=(e.name==='AbortError'?'o Drive demorou demais':(e.message||'falha'));
+      if(tent<3) await new Promise(s=>setTimeout(s, 1200*tent)); }
+  }
+  throw new Error(ultimoErro||'falha no envio ao Drive');
 }
 async function onAnexoSel(){
   const inp=document.getElementById('e-anexo'); const f=inp.files&&inp.files[0]; if(!f) return;
   const st=document.getElementById('anexo-status');
   if(f.size > 30*1048576){ st.style.color='var(--danger)'; st.textContent='⚠ Arquivo acima de 30 MB.'; inp.value=''; return; }
   st.style.color='var(--text-hint)'; st.textContent='Enviando '+f.name+'…';
-  try{ const a=await uploadAnexo(f); ANEXOS.push({nome:a.nome, link:a.link, path:a.path}); renderAnx();
+  try{ const a=await uploadAnexo(f, t=>{ st.textContent='Enviando '+f.name+'… (tentativa '+t+' de 3)'; }); ANEXOS.push({nome:a.nome, link:a.link, path:a.path}); renderAnx();
     st.style.color='var(--success)'; st.textContent='✅ '+f.name+' anexado — confirme em Salvar.'; inp.value='';
   }catch(e){ st.style.color='var(--danger)'; st.textContent='Erro no upload: '+e.message; inp.value=''; }
 }

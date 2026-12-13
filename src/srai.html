@@ -777,11 +777,11 @@ function _sitBadge(s){
 }
 
 /* ─── Drawer ─── */
-let EDIT_ID=null, ANEXO_NOVO=null;
+let EDIT_ID=null, ANEXO_NOVO=null, ANEXO_PENDENTE=false;
 function abrirDrw(id){
   const d=DADOS.find(x=>x.id===id); if(!d) return;
   EDIT_ID=id;
-  ANEXO_NOVO=null;
+  ANEXO_NOVO=null; ANEXO_PENDENTE=false;
   const g=_gaia(d);
   document.getElementById('drw-tit').textContent = d.status==='concluido'?'Editar auto de infração':'Preencher auto de infração';
   document.getElementById('drw-orig').innerHTML =
@@ -920,19 +920,27 @@ function onBens(){ document.getElementById('fld-bensdesc').style.display = docum
 /* ─── Anexo (Supabase Storage; só o link vai ao banco) ─── */
 function _san(n){ return String(n||'arquivo').replace(/[^\w.\-]+/g,'_').slice(0,80); }
 function _encPath(p){ return p.split('/').map(encodeURIComponent).join('/'); }
-async function uploadAnexo(f){
-  // Preferência: Google Drive (conta painel3cia) via Web App dedicado
+async function uploadAnexo(f, onTent){
+  // Preferência: Google Drive (conta painel3cia) via Web App dedicado.
+  // O Apps Script às vezes falha na 1ª tentativa (cold start / redirecionamento),
+  // por isso tenta até 3 vezes antes de desistir.
   if(SRAI_ANEXO_URL){
-    const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(),60000);
-    try{
-      const b64=await _fileB64(f);
-      const r=await fetch(SRAI_ANEXO_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
-        body:JSON.stringify({action:'upload',name:f.name,mime:f.type||'application/octet-stream',dataBase64:b64,secret:SRAI_ANEXO_SECRET}),signal:ctrl.signal});
-      clearTimeout(tmo);
-      let j={}; try{ j=await r.json(); }catch(_){ }
-      if(!r.ok || !j.ok) throw new Error((j&&j.erro)||('HTTP '+r.status));
-      return { link:(j.web_view_link||j.download_link), path:j.id, nome:j.nome||f.name };
-    }catch(e){ clearTimeout(tmo); throw new Error(e.name==='AbortError'?'Drive demorou demais':e.message); }
+    const b64=await _fileB64(f);
+    let ultimoErro='';
+    for(let tent=1; tent<=3; tent++){
+      if(onTent && tent>1) try{ onTent(tent); }catch(_){}
+      const ctrl=new AbortController(); const tmo=setTimeout(()=>ctrl.abort(),60000);
+      try{
+        const r=await fetch(SRAI_ANEXO_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+          body:JSON.stringify({action:'upload',name:f.name,mime:f.type||'application/octet-stream',dataBase64:b64,secret:SRAI_ANEXO_SECRET}),signal:ctrl.signal});
+        clearTimeout(tmo);
+        let j={}; try{ j=await r.json(); }catch(_){ }
+        if(!r.ok || !j.ok) throw new Error((j&&j.erro)||('HTTP '+r.status));
+        return { link:(j.web_view_link||j.download_link), path:j.id, nome:j.nome||f.name };
+      }catch(e){ clearTimeout(tmo); ultimoErro = (e.name==='AbortError'?'o Drive demorou demais':(e.message||'falha'));
+        if(tent<3) await new Promise(s=>setTimeout(s, 1200*tent)); }
+    }
+    throw new Error(ultimoErro||'falha no envio ao Drive');
   }
   // Fallback: Supabase Storage (enquanto o Web App do Drive não estiver configurado)
   const path=`srai/${new Date().getFullYear()}/${crypto.randomUUID()}-${_san(f.name)}`;
@@ -949,15 +957,23 @@ async function onAnexoSel(){
   const inp=document.getElementById('e-anexo'); const f=inp.files&&inp.files[0]; if(!f) return;
   const st=document.getElementById('anexo-status');
   if(f.size > 30*1048576){ st.style.color='var(--danger)'; st.textContent='⚠ Arquivo acima de 30 MB.'; inp.value=''; return; }
+  ANEXO_NOVO=null; ANEXO_PENDENTE=true;   // há um arquivo escolhido ainda não vinculado
   st.style.color='var(--text-hint)'; st.textContent='Enviando '+f.name+'…';
   try{
-    ANEXO_NOVO = await uploadAnexo(f);
-    st.style.color='var(--success)'; st.textContent='✅ '+f.name+' enviado — será vinculado ao salvar.';
-  }catch(e){ st.style.color='var(--danger)'; st.textContent='Erro no upload: '+e.message; inp.value=''; ANEXO_NOVO=null; }
+    ANEXO_NOVO = await uploadAnexo(f, t=>{ st.textContent='Enviando '+f.name+'… (tentativa '+t+' de 3)'; });
+    ANEXO_PENDENTE=false;
+    st.style.color='var(--success)'; st.textContent='✅ '+f.name+' enviado — clique em SALVAR para vincular ao auto.';
+  }catch(e){ st.style.color='var(--danger)'; st.textContent='❌ Falha ao enviar ('+e.message+'). Selecione o arquivo de novo até aparecer "✅ enviado" antes de salvar.'; ANEXO_NOVO=null; /* mantém ANEXO_PENDENTE=true p/ travar o salvar */ }
 }
 
 async function salvar(){
   if(!EDIT_ID) return;
+  // Trava anti-"salvou mas sumiu o anexo": há arquivo escolhido que NÃO foi enviado
+  // (upload falhou ou não terminou). Evita salvar os demais campos sem o anexo.
+  if(ANEXO_PENDENTE){
+    if(!confirm('O arquivo selecionado AINDA NÃO foi anexado (o upload falhou ou não terminou). Salvar mesmo assim, SEM o anexo?')) return;
+    ANEXO_PENDENTE=false;
+  }
   const dpost=document.getElementById('e-dpost').value, dcien=document.getElementById('e-dcien').value;
   const btn=document.getElementById('btn-salvar'); btn.disabled=true; btn.textContent='Salvando…';
   const dados={
