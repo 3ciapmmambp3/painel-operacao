@@ -151,10 +151,13 @@
       }
       // Auto(s) de Notificação deste ato.
       //  Chave: NUM_AUTO_NOT (coluna B) — NÃO "num_notificacao".
-      //  PRAZO_REG/PRAZO_COMP vêm EM DIAS (ex.: 30 e 10) a partir da
-      //  DATA_NOTIFICACAO → converte para datas absolutas:
+      //  Os prazos NÃO são fixos: vêm EM DIAS de CADA linha —
+      //    coluna I PRAZO_REG  = prazo regulamentar
+      //    coluna J PRAZO_COMP = prazo complementar (dado pelo militar; pode faltar)
+      //  Datas absolutas a partir da DATA_NOTIFICACAO:
       //    prazo de regularização = DATA_NOTIFICACAO + PRAZO_REG
-      //    prazo de comprovação   = DATA_NOTIFICACAO + PRAZO_REG + PRAZO_COMP (o "30+10")
+      //    prazo de comprovação   = DATA_NOTIFICACAO + PRAZO_REG + PRAZO_COMP
+      //  Sem complementar (J vazio) → comprovação = DATA_NOTIFICACAO + PRAZO_REG.
       const _addDias=(iso,d)=>{ if(!iso || !(d>=0)) return ''; const dt=new Date(iso+'T12:00:00'); if(isNaN(dt)) return ''; dt.setDate(dt.getDate()+d); return dt.toISOString().slice(0,10); };
       for(const nt of (notf.get(num)||[])){
         const numnot=String(_g(nt,'num_auto_not')||_g(nt,'num_notificacao')||'').trim(); if(!numnot) continue;
@@ -162,9 +165,9 @@
         const respMil=respNome?_casar(respNome):null;
         const dNotIso=_dataISO(_g(nt,'data_notificacao')||_g(nt,'data_lavratura')||'')||'';
         const regDias=parseInt(String(_g(nt,'prazo_reg')||'').replace(/\D/g,''),10);
-        const compDias=parseInt(String(_g(nt,'prazo_comp')||'').replace(/\D/g,''),10);
-        const prazoRegAbs  = (dNotIso && regDias>=0)                ? _addDias(dNotIso, regDias) : '';
-        const prazoCompAbs = (dNotIso && regDias>=0 && compDias>=0) ? _addDias(dNotIso, regDias+compDias) : '';
+        const compDias=parseInt(String(_g(nt,'prazo_comp')||'').replace(/\D/g,''),10)||0;  // J ausente → 0
+        const prazoRegAbs  = (dNotIso && regDias>=0) ? _addDias(dNotIso, regDias) : '';
+        const prazoCompAbs = (dNotIso && regDias>=0) ? _addDias(dNotIso, regDias+compDias) : '';
         notif.push({
           num_notificacao:numnot, num_ato_fisc:num, numero_reds:reds,
           fiscalizado:String(_g(nt,'fiscalizado')||_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
