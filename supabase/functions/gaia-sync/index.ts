@@ -91,7 +91,7 @@ function filtroQS(de: string, ate: string): string {
     + `&dataPeriodoInicial=${de}&dataPeriodoFinal=${ate}`
     + `&abaAtoFiscalizacao=true&abaAutoNotificacao=true&abaTipoDeDemanda=true&abaCientificacao=true`
     + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=true`
-    + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=false`;
+    + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=true`;   // aba Anexo = REDS (NUMERACAO_DOCUMENTO) — necessária p/ numero_reds
 }
 async function solicitar(token: string, de: string, ate: string): Promise<string> {
   const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate)}`, { method: "POST", headers: gaiaH(token) });
