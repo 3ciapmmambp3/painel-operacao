@@ -149,25 +149,39 @@
           status_af:'', status_ai:String(_g(ai,'status_ai')||'').trim(), valoracao_bem:''
         }));
       }
-      // Auto(s) de Notificação deste ato — chave NUM_NOTIFICACAO (+ NUM_ATO_FISC).
+      // Auto(s) de Notificação deste ato.
+      //  Chave: NUM_AUTO_NOT (coluna B) — NÃO "num_notificacao".
+      //  PRAZO_REG/PRAZO_COMP vêm EM DIAS (ex.: 30 e 10) a partir da
+      //  DATA_NOTIFICACAO → converte para datas absolutas:
+      //    prazo de regularização = DATA_NOTIFICACAO + PRAZO_REG
+      //    prazo de comprovação   = DATA_NOTIFICACAO + PRAZO_REG + PRAZO_COMP (o "30+10")
+      const _addDias=(iso,d)=>{ if(!iso || !(d>=0)) return ''; const dt=new Date(iso+'T12:00:00'); if(isNaN(dt)) return ''; dt.setDate(dt.getDate()+d); return dt.toISOString().slice(0,10); };
       for(const nt of (notf.get(num)||[])){
-        const numnot=String(_g(nt,'num_notificacao')||'').trim(); if(!numnot) continue;
+        const numnot=String(_g(nt,'num_auto_not')||_g(nt,'num_notificacao')||'').trim(); if(!numnot) continue;
         const respNome=String(_g(nt,'responsavel_lavratura')||'').trim();
         const respMil=respNome?_casar(respNome):null;
+        const dNotIso=_dataISO(_g(nt,'data_notificacao')||_g(nt,'data_lavratura')||'')||'';
+        const regDias=parseInt(String(_g(nt,'prazo_reg')||'').replace(/\D/g,''),10);
+        const compDias=parseInt(String(_g(nt,'prazo_comp')||'').replace(/\D/g,''),10);
+        const prazoRegAbs  = (dNotIso && regDias>=0)                ? _addDias(dNotIso, regDias) : '';
+        const prazoCompAbs = (dNotIso && regDias>=0 && compDias>=0) ? _addDias(dNotIso, regDias+compDias) : '';
         notif.push({
           num_notificacao:numnot, num_ato_fisc:num, numero_reds:reds,
-          fiscalizado:String(_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
+          fiscalizado:String(_g(nt,'fiscalizado')||_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
           doc_fiscalizado:String(_g(ai0,'doc_fiscalizado')||_g(envR,'cpf')||'').trim(),
           municipio:String(_g(nt,'local_lavratura')||_g(a,'local_fiscalizacao')||'').trim(),
-          data_notificacao:_dataISO(_g(nt,'data_lavratura')||_g(nt,'data_notificacao')||_g(a,'data_abertura')),
-          prazo_reg:_dataISO(_g(nt,'prazo_reg')),
-          prazo_comp:_dataISO(_g(nt,'prazo_comp')),
+          data_notificacao:dNotIso||_dataISO(_g(a,'data_abertura')),
+          prazo_reg:prazoRegAbs,
+          prazo_comp:prazoCompAbs,
           local_apresentacao:String(_g(nt,'local_apresentacao_comprovacao')||'').trim(),
-          descricao_not:String(_g(nt,'descricao_not')||'').trim(),
+          descricao_not:String(_g(nt,'descricao_not')||_g(nt,'determinacao')||'').trim(),
           local_lavratura:String(_g(nt,'local_lavratura')||'').trim(),
           responsavel_lavratura:respNome,
           responsavel_matricula:respMil?respMil.matricula:'',
-          militares:mil, grupamentos:grps, raw:{}
+          militares:mil, grupamentos:grps,
+          raw:{ status_not:String(_g(nt,'status_not')||'').trim(), af_vinculado:String(_g(nt,'af_vinculado')||'').trim(),
+                representante:String(_g(nt,'representante')||'').trim(), determinacao:String(_g(nt,'determinacao')||'').trim(),
+                prazo_reg_dias:(isNaN(regDias)?null:regDias), prazo_comp_dias:(isNaN(compDias)?null:compDias) }
         });
       }
     }
