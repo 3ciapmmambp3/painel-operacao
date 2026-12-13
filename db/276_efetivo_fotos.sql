@@ -146,7 +146,7 @@ insert into public.efetivo_fotos (matricula_clean, drive_id, nome_arquivo) value
   ('1460849', '1wKNGdZok92_ZrpEREmMrYysVzMlEYVx2', '146.084-9 3º Sgt PM Leandro Victor Alves de Oliveira.jpeg'),
   ('1463066', '1aPTMTyCOf_ZmUxCGw5IB9gBOYDf0XIYm', '146.306-6 3º Sgt PM Vinícius Alves Soares.jpeg'),
   ('1463223', '1RviAayKUfvaN1C7hXXQ46BS935Wy-EYC', '146.322-3 3º Sgt PM Thiago Jardim de Castro.jpeg'),
-  ('1464338', '1vj0nB0XVbFnKjkg4e0ncTSQyoWzIS89K', '146.433-8 3º Sgt PM Alan Miranda Versiani.jpeg'),
+  ('1464338', '18ILQv1MV3emPCa9gvoDd_r8sbe-IqTYl', '146.433-8 3º Sgt PM Alan Miranda Versiani.jpeg'),
   ('1465681', '13KTu3Lsw9tb16XXNMFnPyEwQ8CS0vPVy', '146.568-1 3º Sgt PM Fábio Otácio Ferreira.jpeg'),
   ('1468339', '1vCSk7aun6wKoM-YRW4Z0HnzGAVVDEc6A', '146.833-9 3º Sgt PM João Paulo Batista Almeida.jpeg'),
   ('1468495', '11AsHolN_BvVfwYrkrxGvvxkEqbs3DXh4', '146.849-5 3º Sgt PM Danilo Rodrigues Faria.jpeg'),
