@@ -44,6 +44,9 @@
     .ccard.sortable-chosen{opacity:.9;}
     .drag-ghost{opacity:.35;border-style:dashed;}
     body.can-drag .ccard{cursor:grab;}
+    .kpi-card.clk{cursor:pointer;transition:border-color .12s,background .12s;}
+    .kpi-card.clk:hover{border-color:var(--acc);}
+    .kpi-card.on{border-color:var(--acc);background:var(--acc-bg);}
 
     .msg{font-size:12px;padding:9px 12px;border-radius:6px;margin-bottom:12px;display:none;}
     .msg.ok{display:block;background:var(--success-bg);color:var(--success);}
@@ -257,6 +260,8 @@ let MODO = 'pelotao';
 let CIA = {fracoes:0, pelotoes:0};
 let PODE = false;
 let SORT = null;
+let KFILT = null;   // filtro rápido pelos cards: 'foto' | 'qpr' | null
+function ehQpr(m){ return /recond|reconv|reserv/i.test(m.situacao_efetivo||'') || /\b(qpr|qor)\b/i.test(m.posto_graduacao||''); }
 
 function cardHTML(m){
   const foto = m.drive_id
@@ -278,6 +283,8 @@ function filtrar(){
   const ff = document.getElementById('frac').value;
   return LISTA.filter(m=>{
     if(ff && pelKey(m)!==ff) return false;
+    if(KFILT==='foto' && !m.drive_id) return false;
+    if(KFILT==='qpr' && !ehQpr(m)) return false;
     if(!q) return true;
     const nome = ((m.nome_completo||'')+' '+(m.nome_guerra||'')).toLowerCase();
     if(nome.includes(q)) return true;
@@ -289,6 +296,7 @@ function filtrar(){
 
 function render(){
   const arr = filtrar();
+  renderKpis(arr);
   const grid = document.getElementById('grid');
   if(!arr.length){
     grid.innerHTML=''; document.getElementById('vazio').style.display='block';
@@ -367,24 +375,36 @@ function preencherFrac(){
   ordered.forEach(([k,label])=>{ const o=document.createElement('option'); o.value=k; o.textContent=label; sel.appendChild(o); });
 }
 
-function renderKpis(){
-  const total=LISTA.length;
-  const comFoto=LISTA.filter(m=>m.drive_id).length;
-  const idades=LISTA.map(m=>m.idade).filter(v=>v!=null && v>0);
+function renderKpis(arr){
+  arr = arr || LISTA;
+  const total=arr.length;
+  const comFoto=arr.filter(m=>m.drive_id).length;
+  const idades=arr.map(m=>m.idade).filter(v=>v!=null && v>0);
   const media=idades.length ? (idades.reduce((a,b)=>a+b,0)/idades.length) : null;
-  const qpr=LISTA.filter(m=> /recond|reconv|reserv/i.test(m.situacao_efetivo||'')
-                          || /\b(qpr|qor)\b/i.test(m.posto_graduacao||'')).length;
+  const pset=new Set(), fset=new Set();
+  arr.forEach(m=>{
+    const p=pelotaoDe(m); if(p!=null && p!=='ADM') pset.add(p);         // pelotões reais
+    const g=(m.grupamento_id||''); if(/GP/i.test(g)) fset.add(g.trim().toUpperCase());  // grupamentos (frações)
+  });
+  const qpr=arr.filter(ehQpr).length;
   const cards=[
-    {ic:'👥', n:total, l:'Efetivo visível'},
-    {ic:'📷', n:`${comFoto}`, l:`com foto (${total?Math.round(comFoto/total*100):0}%)`},
+    {ic:'👥', n:total, l:'Efetivo', act:'reset'},
+    {ic:'📷', n:`${comFoto}`, l:`com foto (${total?Math.round(comFoto/total*100):0}%)`, act:'foto'},
     {ic:'🎂', n: media!=null ? media.toFixed(1) : '—', l:'Média de idade'},
-    {ic:'🪖', n:CIA.pelotoes||'—', l:'Pelotões (Cia)'},
-    {ic:'🧭', n:CIA.fracoes||'—', l:'Frações (Cia)'},
+    {ic:'🪖', n:pset.size, l:'Pelotões'},
+    {ic:'🧭', n:fset.size, l:'Frações'},
   ];
-  if(qpr>0) cards.push({ic:'🎖️', n:qpr, l:'Reconduzidos (QPR)'});
-  document.getElementById('kpis').innerHTML = cards.map(c=>
-    `<div class="kpi-card"><div class="kic">${c.ic}</div><div class="kn">${esc(c.n)}</div><div class="kl">${esc(c.l)}</div></div>`
-  ).join('');
+  if(qpr>0) cards.push({ic:'🎖️', n:qpr, l:'Reconduzidos (QPR)', act:'qpr'});
+  document.getElementById('kpis').innerHTML = cards.map(c=>{
+    const clk = c.act ? ' clk'+(KFILT===c.act?' on':'') : '';
+    const onc = c.act ? ` onclick="kcard('${c.act}')"` : '';
+    return `<div class="kpi-card${clk}"${onc}><div class="kic">${c.ic}</div><div class="kn">${esc(c.n)}</div><div class="kl">${esc(c.l)}</div></div>`;
+  }).join('');
+}
+function kcard(act){
+  if(act==='reset'){ document.getElementById('busca').value=''; document.getElementById('frac').value=''; KFILT=null; }
+  else { KFILT = (KFILT===act) ? null : act; }
+  render();
 }
 
 function abrir(id){
@@ -436,7 +456,6 @@ async function carregar(){
     CIA = (res && res.cia) || {fracoes:0, pelotoes:0};
     PODE = !!(res && res.pode_ordenar);
     LISTA.forEach((m,i)=>{ m.__ord=i; });   // posição = antiguidade (ordem do servidor)
-    renderKpis();
     preencherFrac();
     render();
     if(!LISTA.length) flash('Nenhum militar visível no seu escopo.', false);
