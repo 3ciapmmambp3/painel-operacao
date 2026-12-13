@@ -11,6 +11,7 @@
   <title>Carômetro — 3ª Cia PM MAmb</title>
   <link rel="stylesheet" href="styles/global.css">
   <script src="auth.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js"></script>
   <style>
     body{display:flex;flex-direction:column;min-height:100vh;}
     :root{ --acc:#6f97b8; --acc-bg:rgba(111,151,184,.12); }
@@ -38,6 +39,11 @@
     .seg button+button{border-left:1px solid var(--border);}
     .seg button.active{background:var(--acc);color:#0b1218;}
     .count{font-size:11.5px;color:var(--text-hint);margin-left:auto;white-space:nowrap;}
+    .draghint{display:none;font-size:11.5px;color:var(--acc);background:var(--acc-bg);border:1px solid var(--acc);
+      border-radius:8px;padding:7px 12px;margin-bottom:14px;}
+    .ccard.sortable-chosen{opacity:.9;}
+    .drag-ghost{opacity:.35;border-style:dashed;}
+    body.can-drag .ccard{cursor:grab;}
 
     .msg{font-size:12px;padding:9px 12px;border-radius:6px;margin-bottom:12px;display:none;}
     .msg.ok{display:block;background:var(--success-bg);color:var(--success);}
@@ -138,6 +144,7 @@
     </div>
     <span class="count" id="count">—</span>
   </div>
+  <div id="draghint" class="draghint">✋ Arraste as fotos para ajustar a <b>antiguidade</b> — sincroniza com a aba Efetivo. (Disponível nesta visão <b>Antiguidade/Posto</b>, sem busca/filtro ativos.)</div>
 
   <div id="grid"></div>
   <div id="vazio" class="empty" style="display:none;">Nenhum militar encontrado.</div>
@@ -193,11 +200,16 @@ function nomeExib(m){ return (m.nome_guerra && m.nome_guerra.length>2) ? m.nome_
 
 // ── agrupamento por unidade (espelha a aba Efetivo: Administração → Pelotões → grupamentos) ──
 function _fx(m){ return (m.funcao||'').toString().toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function _tituloCidade(s){ return (s||'').toLowerCase().replace(/(^|\s|-)([a-zà-ú])/g, (m,a,b)=>a+b.toUpperCase()); }
 function _parseGid(m){
   const s=((m.grupamento_id||'')+' / '+(m.nome_unidade||'')).toUpperCase();
   const pel=(s.match(/(\d+)\s*(?:º|O|ª)?\s*PEL/)||[])[1];
   const gp =(s.match(/(\d+)\s*(?:º|O|ª)?\s*GP/) ||[])[1];
-  return { pel: pel?+pel:null, gp: gp?+gp:null };
+  // cidade = último segmento do grupamento_id que não seja número nem CIA/PM/MAMB/PEL/GP/ADM
+  const parts=(m.grupamento_id||'').split('/').map(x=>x.trim()).filter(Boolean);
+  let cidade=''; const last=parts[parts.length-1]||'';
+  if(last && !/\d/.test(last) && !/\b(CIA|PM|MAMB|PEL|GP|ADM)\b/i.test(last)) cidade=last;
+  return { pel: pel?+pel:null, gp: gp?+gp:null, cidade };
 }
 function pelotaoDe(m){
   const gid=(m.grupamento_id||'').toString().trim();
@@ -229,7 +241,7 @@ function subUnidade(m){ const k=chaveUnidade(m);
   if(k[0]!==1) return null;
   if(k[2]===0) return {key:'cmt', lbl:'Comando do Pelotão'};
   const pg=_parseGid(m);
-  return {key:'gp'+(pg.gp==null?'?':pg.gp), lbl:(pg.gp!=null?pg.gp+'º Grupamento':'Grupamento')}; }
+  return {key:'gp'+(pg.gp==null?'?':pg.gp), lbl:(pg.gp!=null?pg.gp+'º Grupamento':'Grupamento')+(pg.cidade?' · '+_tituloCidade(pg.cidade):'')}; }
 
 // ── ordenação por antiguidade/posto (modo plano) ──
 function cmpData(a,b){ a=a?String(a).slice(0,10):''; b=b?String(b).slice(0,10):'';
@@ -242,12 +254,15 @@ function cmpAntig(a,b){
 
 let LISTA = [];
 let MODO = 'pelotao';
+let CIA = {fracoes:0, pelotoes:0};
+let PODE = false;
+let SORT = null;
 
 function cardHTML(m){
   const foto = m.drive_id
     ? `<img src="${fotoUrl(m.drive_id,300)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid';"><span class="ini" style="display:none">${esc(iniciais(m.nome_guerra,m.nome_completo))}</span>`
     : `<span class="ini">${esc(iniciais(m.nome_guerra,m.nome_completo))}</span>`;
-  return `<div class="ccard" onclick="abrir('${m.id}')">
+  return `<div class="ccard" data-id="${m.id}" onclick="abrir('${m.id}')">
     <div class="ph">${foto}</div>
     <div class="info">
       <div class="pg">${esc(m.posto_graduacao||'')}</div>
@@ -284,8 +299,9 @@ function render(){
   document.getElementById('count').textContent=`${arr.length} de ${LISTA.length}`;
 
   if(MODO==='antiguidade'){
-    arr.sort(cmpAntig);
+    arr.sort((a,b)=>(a.__ord??9e9)-(b.__ord??9e9));   // antiguidade = ordem do servidor (antiguidade_ordem)
     grid.innerHTML = `<div class="cgrid">${arr.map(cardHTML).join('')}</div>`;
+    setupDrag();
     return;
   }
   // modo pelotão/fração — agrupado
@@ -302,6 +318,35 @@ function render(){
   });
   close();
   grid.innerHTML = html;
+  setupDrag();
+}
+
+// ── arrastar (só Aux P1/Comando, na visão Antiguidade/Posto, sem filtros) ──
+function dragAtivo(){
+  return MODO==='antiguidade' && PODE
+    && !((document.getElementById('busca').value||'').trim())
+    && !document.getElementById('frac').value;
+}
+function setupDrag(){
+  if(SORT){ try{ SORT.destroy(); }catch(e){} SORT=null; }
+  const cg = document.querySelector('#grid .cgrid');
+  const ativo = dragAtivo() && cg && window.Sortable;
+  document.body.classList.toggle('can-drag', !!ativo);
+  document.getElementById('draghint').style.display = ativo ? 'block' : 'none';
+  if(ativo){ SORT = Sortable.create(cg, {animation:150, ghostClass:'drag-ghost', onEnd:salvarOrdem}); }
+}
+async function salvarOrdem(){
+  const cg = document.querySelector('#grid .cgrid'); if(!cg) return;
+  const ids = [...cg.querySelectorAll('.ccard')].map(e=>e.getAttribute('data-id')).filter(Boolean);
+  if(!ids.length) return;
+  try{
+    await rpc('carometro_reordenar', {p_token:sessao.token, p_ids:ids});
+    flash('Antiguidade atualizada (sincronizada com a aba Efetivo).', true);
+    await carregar();
+  }catch(e){
+    flash('Erro ao salvar a ordem: '+e.message, false);
+    await carregar();
+  }
 }
 
 function setModo(m){
@@ -327,13 +372,13 @@ function renderKpis(){
   const comFoto=LISTA.filter(m=>m.drive_id).length;
   const idades=LISTA.map(m=>m.idade).filter(v=>v!=null && v>0);
   const media=idades.length ? (idades.reduce((a,b)=>a+b,0)/idades.length) : null;
-  const fracs=new Set(LISTA.map(m=>pelKey(m))).size;
   const recond=LISTA.filter(m=>/recond/i.test(m.situacao_efetivo||'')).length;
   const cards=[
     {ic:'👥', n:total, l:'Efetivo visível'},
     {ic:'📷', n:`${comFoto}`, l:`com foto (${total?Math.round(comFoto/total*100):0}%)`},
     {ic:'🎂', n: media!=null ? media.toFixed(1) : '—', l:'Média de idade'},
-    {ic:'🧭', n:fracs, l:'Frações'},
+    {ic:'🪖', n:CIA.pelotoes||'—', l:'Pelotões (Cia)'},
+    {ic:'🧭', n:CIA.fracoes||'—', l:'Frações (Cia)'},
   ];
   if(recond>0) cards.push({ic:'🔄', n:recond, l:'Reconduzidos'});
   document.getElementById('kpis').innerHTML = cards.map(c=>
@@ -387,6 +432,8 @@ async function carregar(){
   try{
     const res = await rpc('carometro_listar', {p_token:sessao.token, p_filtros:{}});
     LISTA = (res && res.rows) || [];
+    CIA = (res && res.cia) || {fracoes:0, pelotoes:0};
+    PODE = !!(res && res.pode_ordenar);
     LISTA.forEach((m,i)=>{ m.__ord=i; });   // posição = antiguidade (ordem do servidor)
     renderKpis();
     preencherFrac();
