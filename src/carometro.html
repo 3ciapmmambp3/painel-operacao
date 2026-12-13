@@ -47,6 +47,12 @@
     .kpi-card.clk{cursor:pointer;transition:border-color .12s,background .12s;}
     .kpi-card.clk:hover{border-color:var(--acc);}
     .kpi-card.on{border-color:var(--acc);background:var(--acc-bg);}
+    .mphoto-acts{display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;}
+    .pbtn{font-size:12px;font-weight:600;padding:7px 12px;border-radius:8px;border:1px solid var(--acc);
+      background:var(--acc-bg);color:var(--acc);cursor:pointer;}
+    .pbtn:hover{background:var(--acc);color:#fff;}
+    .pbtn.danger{border-color:#c0392b;background:rgba(192,57,43,.12);color:#e06055;}
+    .pbtn.danger:hover{background:#c0392b;color:#fff;}
 
     .msg{font-size:12px;padding:9px 12px;border-radius:6px;margin-bottom:12px;display:none;}
     .msg.ok{display:block;background:var(--success-bg);color:var(--success);}
@@ -159,6 +165,7 @@
     <div class="mbody" id="m-body"></div>
   </div>
 </div>
+<input type="file" id="fileFoto" accept="image/*" style="display:none" onchange="onFotoEscolhida(event)">
 
 <script>
 const sessao = (function(){
@@ -261,11 +268,20 @@ let CIA = {fracoes:0, pelotoes:0};
 let PODE = false;
 let SORT = null;
 let KFILT = null;   // filtro rápido pelos cards: 'foto' | 'qpr' | null
+let PODE_EDITAR = false;
+let EDIT_MAT = null;   // matrícula em edição de foto
 function ehQpr(m){ return /recond|reconv|reserv/i.test(m.situacao_efetivo||'') || /\b(qpr|qor)\b/i.test(m.posto_graduacao||''); }
+function temFoto(m){ return !!(m.imagem_b64 || m.drive_id); }
+function fotoSrc(m, w){
+  if(m.imagem_b64) return `data:${m.imagem_mime||'image/jpeg'};base64,${m.imagem_b64}`;
+  if(m.drive_id)   return fotoUrl(m.drive_id, w);
+  return null;
+}
 
 function cardHTML(m){
-  const foto = m.drive_id
-    ? `<img src="${fotoUrl(m.drive_id,300)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid';"><span class="ini" style="display:none">${esc(iniciais(m.nome_guerra,m.nome_completo))}</span>`
+  const src = fotoSrc(m, 300);
+  const foto = src
+    ? `<img src="${src}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='grid';"><span class="ini" style="display:none">${esc(iniciais(m.nome_guerra,m.nome_completo))}</span>`
     : `<span class="ini">${esc(iniciais(m.nome_guerra,m.nome_completo))}</span>`;
   return `<div class="ccard" data-id="${m.id}" onclick="abrir('${m.id}')">
     <div class="ph">${foto}</div>
@@ -283,7 +299,7 @@ function filtrar(){
   const ff = document.getElementById('frac').value;
   return LISTA.filter(m=>{
     if(ff && pelKey(m)!==ff) return false;
-    if(KFILT==='foto' && !m.drive_id) return false;
+    if(KFILT==='foto' && !temFoto(m)) return false;
     if(KFILT==='qpr' && !ehQpr(m)) return false;
     if(!q) return true;
     const nome = ((m.nome_completo||'')+' '+(m.nome_guerra||'')).toLowerCase();
@@ -378,7 +394,7 @@ function preencherFrac(){
 function renderKpis(arr){
   arr = arr || LISTA;
   const total=arr.length;
-  const comFoto=arr.filter(m=>m.drive_id).length;
+  const comFoto=arr.filter(temFoto).length;
   const idades=arr.map(m=>m.idade).filter(v=>v!=null && v>0);
   const media=idades.length ? (idades.reduce((a,b)=>a+b,0)/idades.length) : null;
   const pset=new Set(), fset=new Set();
@@ -410,9 +426,14 @@ function kcard(act){
 function abrir(id){
   const m = LISTA.find(x=>String(x.id)===String(id)); if(!m) return;
   document.getElementById('m-titulo').textContent = `${m.posto_graduacao||''} ${nomeExib(m)}`.trim();
-  const foto = m.drive_id
-    ? `<div class="box"><img src="${fotoUrl(m.drive_id,500)}" alt="" onerror="this.parentElement.innerHTML='<div class=&quot;ini&quot;>${esc(iniciais(m.nome_guerra,m.nome_completo))}</div>'"></div>`
+  const src = fotoSrc(m, 500);
+  const foto = src
+    ? `<div class="box"><img src="${src}" alt="" onerror="this.parentElement.innerHTML='<div class=&quot;ini&quot;>${esc(iniciais(m.nome_guerra,m.nome_completo))}</div>'"></div>`
     : `<div class="box"><div class="ini">${esc(iniciais(m.nome_guerra,m.nome_completo))}</div></div>`;
+  const acts = PODE_EDITAR ? `<div class="mphoto-acts">
+      <button class="pbtn" onclick="escolherFoto('${esc(m.matricula_clean)}')">${temFoto(m)?'🔄 Trocar foto':'➕ Inserir foto'}</button>
+      ${temFoto(m)?`<button class="pbtn danger" onclick="removerFoto('${esc(m.matricula_clean)}')">🗑️ Remover</button>`:''}
+    </div>` : '';
   const unidade = m.nome_unidade || m.nome_unidade_principal || m.nome_rpm || '—';
   const email = m.email_funcional || m.email || m.email_pessoal || '';
   const telF = m.telefone_funcional || '';
@@ -433,6 +454,7 @@ function abrir(id){
       ${foto}
       <div class="mat">${esc(m.matricula||'')}</div>
       <div class="sit"><span class="tag ativo">${esc(m.situacao_efetivo||'ATIVO')}</span></div>
+      ${acts}
     </div>
     <div class="mfields">
       ${f('Nome completo', m.nome_completo)}
@@ -448,6 +470,47 @@ function abrir(id){
 }
 function fechar(){ document.getElementById('modal').classList.remove('open'); }
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') fechar(); });
+function reabrir(mat){ const m=LISTA.find(x=>String(x.matricula_clean)===String(mat)); if(m) abrir(m.id); else fechar(); }
+
+// ── Gerenciar fotos (Aux P1 / Comando / Aux P2) ─────────────────────────
+function escolherFoto(mat){ EDIT_MAT=mat; const el=document.getElementById('fileFoto'); el.value=''; el.click(); }
+function resizeToB64(file, max, q){
+  return new Promise((res,rej)=>{
+    const img=new Image(); const url=URL.createObjectURL(file);
+    img.onload=()=>{
+      URL.revokeObjectURL(url);
+      let w=img.width, h=img.height;
+      if(w>max||h>max){ if(w>=h){ h=Math.round(h*max/w); w=max; } else { w=Math.round(w*max/h); h=max; } }
+      const c=document.createElement('canvas'); c.width=w; c.height=h;
+      c.getContext('2d').drawImage(img,0,0,w,h);
+      res(c.toDataURL('image/jpeg', q||0.82).replace(/^data:[^,]*,/,''));
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Arquivo de imagem inválido.')); };
+    img.src=url;
+  });
+}
+async function onFotoEscolhida(ev){
+  const file = ev.target.files && ev.target.files[0];
+  if(!file || !EDIT_MAT) return;
+  const mat = EDIT_MAT; EDIT_MAT=null;
+  try{
+    flash('Processando a foto…', true);
+    const b64 = await resizeToB64(file, 480, 0.82);
+    await rpc('carometro_set_foto', {p_token:sessao.token, p_matricula:mat, p_imagem_base64:b64, p_mime:'image/jpeg'});
+    await carregar();
+    flash('Foto atualizada.', true);
+    reabrir(mat);
+  }catch(e){ flash('Erro ao salvar a foto: '+e.message, false); }
+}
+async function removerFoto(mat){
+  if(!confirm('Remover a foto deste militar?')) return;
+  try{
+    await rpc('carometro_del_foto', {p_token:sessao.token, p_matricula:mat});
+    await carregar();
+    flash('Foto removida.', true);
+    reabrir(mat);
+  }catch(e){ flash('Erro ao remover: '+e.message, false); }
+}
 
 async function carregar(){
   try{
@@ -455,6 +518,7 @@ async function carregar(){
     LISTA = (res && res.rows) || [];
     CIA = (res && res.cia) || {fracoes:0, pelotoes:0};
     PODE = !!(res && res.pode_ordenar);
+    PODE_EDITAR = !!(res && res.pode_editar);
     LISTA.forEach((m,i)=>{ m.__ord=i; });   // posição = antiguidade (ordem do servidor)
     preencherFrac();
     render();
