@@ -28,7 +28,7 @@
     if (p === 'inicio.html') return 'meudia';
     const mHub = p.match(/^hub-(p[1-5])\.html$/);
     if (mHub) return mHub[1];
-    if (p === 'hub-srai.html' || p === 'srai.html' || p === 'gaia-fiscalizacao.html') return 'srai';
+    if (p === 'hub-srai.html' || p === 'srai.html' || p === 'srai-notificacao.html' || p === 'gaia-fiscalizacao.html') return 'srai';
     if (p === 'agenda.html'){
       const s = new URLSearchParams(location.search).get('secao');
       if (/^p[1-5]$/.test(s||'')) return s;
@@ -120,6 +120,7 @@
     ],
     srai: [
       {ic:'🧾', t:'Controle de Autos de Infração', h:'srai.html'},
+      {ic:'📋', t:'Controle de Autos de Notificação', h:'srai-notificacao.html'},
       {ic:'📊', t:'GAIA · Fiscalização (dashboard)', h:'gaia-fiscalizacao.html'},
     ],
     go: [
