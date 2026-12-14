@@ -783,6 +783,13 @@ function poeCarregarAvatar(s){
     if(src) poeAtualizarAvatares(src);
   }).catch(function(){});
 }
+function poeInvalidarAvatar(matricula){
+  var mc=String(matricula||'').replace(/\D/g,'');
+  try{ sessionStorage.removeItem('poe_avatar_'+mc); }catch(e){}
+  try{ var s=JSON.parse(sessionStorage.getItem('poe_sessao_v2')||'null');
+    if(s && String(s.matricula||'').replace(/\D/g,'')===mc) poeCarregarAvatar(s);   // era o próprio usuário → recarrega
+  }catch(e){}
+}
 function poeRenderUserInfo(){
   var s=null;
   try{ s=JSON.parse(sessionStorage.getItem('poe_sessao_v2')||'null'); }catch(e){}

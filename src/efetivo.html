@@ -165,6 +165,18 @@
 <div class="modal-bg" id="modal-edit">
   <div class="modal">
     <h2 id="edit-titulo">Editar militar</h2>
+    <div class="sec">Foto</div>
+    <div style="display:flex;gap:14px;align-items:center;margin-bottom:4px;">
+      <div id="edit-foto" style="flex:0 0 auto;"></div>
+      <div style="display:flex;flex-direction:column;gap:8px;min-width:0;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-outline" onclick="editFotoTrocar()">🔄 Trocar foto</button>
+          <button type="button" class="btn-outline" id="edit-foto-rm" onclick="editFotoRemover()" style="display:none;">🗑️ Remover</button>
+        </div>
+        <div class="miut">A foto é recortada e reduzida automaticamente. Vale para o carômetro e o avatar.</div>
+      </div>
+    </div>
+    <input type="file" id="edit-foto-file" accept="image/*" style="display:none" onchange="editFotoEscolhida(event)">
     <div class="sec">Identificação</div>
     <div class="grid">
       <div class="fld"><label>Nº PM</label><input id="e-matricula" disabled></div>
@@ -1100,6 +1112,60 @@ function editar(id){
   S('e-endr-bairro',m.end_res_bairro); S('e-endr-cidade',m.end_res_cidade); S('e-endr-cep',m.end_res_cep);
   S('e-endf',m.endereco_funcional); S('e-endr1',m.endereco_residencial1); S('e-endr2',m.endereco_residencial2);
   document.getElementById('modal-edit').classList.add('open');
+  editFotoCarregar(m);
+}
+
+// ── Foto no Editar (usa as RPCs do carômetro; vale p/ carômetro e avatar) ──
+let EDIT_FOTO_MAT=null;
+function _efFotoWrap(inner){ return `<div style="position:relative;width:96px;aspect-ratio:4/5;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--bg-dark,#161616);">${inner}</div>`; }
+async function editFotoCarregar(m){
+  const box=document.getElementById('edit-foto'); if(!box) return;
+  EDIT_FOTO_MAT = (m && m.matricula) ? m.matricula : null;
+  const rm=document.getElementById('edit-foto-rm'); if(rm) rm.style.display='none';
+  const ini=_iniEfM(m||{});
+  const iniHtml=`<div style="position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:800;color:var(--text-hint);">${esc(ini)}</div>`;
+  box.innerHTML=_efFotoWrap(iniHtml);
+  if(!EDIT_FOTO_MAT) return;   // adicionar: sem matrícula ainda
+  try{
+    const r=await rpc('carometro_foto',{p_token:sessao.token,p_matricula:EDIT_FOTO_MAT});
+    const src = r&&r.imagem_b64 ? `data:${r.imagem_mime||'image/jpeg'};base64,${r.imagem_b64}`
+             : (r&&r.drive_id ? `https://lh3.googleusercontent.com/d/${r.drive_id}=w400` : null);
+    if(src){ box.innerHTML=_efFotoWrap(`${iniHtml}<img src="${src}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;" onerror="this.style.display='none'">`);
+      if(rm) rm.style.display=''; }
+  }catch(e){}
+}
+function editFotoTrocar(){
+  if(!EDIT_FOTO_MAT){ flash('Salve o militar primeiro para adicionar a foto.',false); return; }
+  const el=document.getElementById('edit-foto-file'); el.value=''; el.click();
+}
+function _efResize(file,max,q){ return new Promise((res,rej)=>{
+  const img=new Image(), url=URL.createObjectURL(file);
+  img.onload=()=>{ URL.revokeObjectURL(url); let w=img.width,h=img.height;
+    if(w>max||h>max){ if(w>=h){ h=Math.round(h*max/w); w=max; } else { w=Math.round(w*max/h); h=max; } }
+    const c=document.createElement('canvas'); c.width=w; c.height=h; c.getContext('2d').drawImage(img,0,0,w,h);
+    res(c.toDataURL('image/jpeg',q||0.82).replace(/^data:[^,]*,/,'')); };
+  img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Imagem inválida.')); };
+  img.src=url; }); }
+async function editFotoEscolhida(ev){
+  const file=ev.target.files&&ev.target.files[0]; if(!file||!EDIT_FOTO_MAT) return;
+  try{
+    flash('Processando a foto…',true);
+    const b64=await _efResize(file,480,0.82);
+    await rpc('carometro_set_foto',{p_token:sessao.token,p_matricula:EDIT_FOTO_MAT,p_imagem_base64:b64,p_mime:'image/jpeg'});
+    if(typeof poeInvalidarAvatar==='function') poeInvalidarAvatar(EDIT_FOTO_MAT);
+    await editFotoCarregar(LISTA.find(x=>x.matricula===EDIT_FOTO_MAT)||{matricula:EDIT_FOTO_MAT});
+    flash('Foto atualizada.',true);
+  }catch(e){ flash('Erro ao salvar a foto: '+e.message,false); }
+}
+async function editFotoRemover(){
+  if(!EDIT_FOTO_MAT) return;
+  if(!confirm('Remover a foto deste militar?')) return;
+  try{
+    await rpc('carometro_del_foto',{p_token:sessao.token,p_matricula:EDIT_FOTO_MAT});
+    if(typeof poeInvalidarAvatar==='function') poeInvalidarAvatar(EDIT_FOTO_MAT);
+    await editFotoCarregar(LISTA.find(x=>x.matricula===EDIT_FOTO_MAT)||{matricula:EDIT_FOTO_MAT});
+    flash('Foto removida.',true);
+  }catch(e){ flash('Erro ao remover: '+e.message,false); }
 }
 async function salvarEdit(){
   try{
@@ -1143,6 +1209,7 @@ function abrirAdicionar(){
   const mat=document.getElementById('e-matricula');
   mat.disabled=false; mat.placeholder='Nº PM (000.000-0)'; mat.oninput=function(){ this.value=_maskPM(this.value); };
   el.classList.add('open');
+  editFotoCarregar({});
   setTimeout(()=>mat.focus(),50);
 }
 // Máscara progressiva do Nº PM no campo de adicionar.

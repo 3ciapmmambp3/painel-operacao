@@ -164,7 +164,6 @@
     <div class="mbody" id="m-body"></div>
   </div>
 </div>
-<input type="file" id="fileFoto" accept="image/*" style="display:none" onchange="onFotoEscolhida(event)">
 
 <script>
 const sessao = (function(){
@@ -442,10 +441,6 @@ function abrir(id){
   const foto = src
     ? `<div class="box"><img src="${src}" alt="" onerror="this.parentElement.innerHTML='<div class=&quot;ini&quot;>${esc(iniciais(m.nome_guerra,m.nome_completo))}</div>'"></div>`
     : `<div class="box"><div class="ini">${esc(iniciais(m.nome_guerra,m.nome_completo))}</div></div>`;
-  const acts = PODE_EDITAR ? `<div class="mphoto-acts">
-      <button class="pbtn" title="${temFoto(m)?'Trocar foto':'Inserir foto'}" onclick="escolherFoto('${esc(m.matricula_clean)}')">${temFoto(m)?'🔄':'➕'}</button>
-      ${temFoto(m)?`<button class="pbtn danger" title="Remover foto" onclick="removerFoto('${esc(m.matricula_clean)}')">🗑️</button>`:''}
-    </div>` : '';
   const unidade = m.nome_unidade || m.nome_unidade_principal || m.nome_rpm || '—';
   const email = m.email_funcional || m.email || m.email_pessoal || '';
   const telF = m.telefone_funcional || '';
@@ -466,7 +461,6 @@ function abrir(id){
       ${foto}
       <div class="mat">${esc(m.matricula||'')}</div>
       <div class="sit"><span class="tag ativo">${esc(m.situacao_efetivo||'ATIVO')}</span></div>
-      ${acts}
     </div>
     <div class="mfields">
       ${f('Nome completo', m.nome_completo)}
@@ -483,47 +477,6 @@ function abrir(id){
 }
 function fechar(){ document.getElementById('modal').classList.remove('open'); }
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') fechar(); });
-function reabrir(mat){ const m=LISTA.find(x=>String(x.matricula_clean)===String(mat)); if(m) abrir(m.id); else fechar(); }
-
-// ── Gerenciar fotos (Aux P1 / Comando / Aux P2) ─────────────────────────
-function escolherFoto(mat){ EDIT_MAT=mat; const el=document.getElementById('fileFoto'); el.value=''; el.click(); }
-function resizeToB64(file, max, q){
-  return new Promise((res,rej)=>{
-    const img=new Image(); const url=URL.createObjectURL(file);
-    img.onload=()=>{
-      URL.revokeObjectURL(url);
-      let w=img.width, h=img.height;
-      if(w>max||h>max){ if(w>=h){ h=Math.round(h*max/w); w=max; } else { w=Math.round(w*max/h); h=max; } }
-      const c=document.createElement('canvas'); c.width=w; c.height=h;
-      c.getContext('2d').drawImage(img,0,0,w,h);
-      res(c.toDataURL('image/jpeg', q||0.82).replace(/^data:[^,]*,/,''));
-    };
-    img.onerror=()=>{ URL.revokeObjectURL(url); rej(new Error('Arquivo de imagem inválido.')); };
-    img.src=url;
-  });
-}
-async function onFotoEscolhida(ev){
-  const file = ev.target.files && ev.target.files[0];
-  if(!file || !EDIT_MAT) return;
-  const mat = EDIT_MAT; EDIT_MAT=null;
-  try{
-    flash('Processando a foto…', true);
-    const b64 = await resizeToB64(file, 480, 0.82);
-    await rpc('carometro_set_foto', {p_token:sessao.token, p_matricula:mat, p_imagem_base64:b64, p_mime:'image/jpeg'});
-    await carregar();
-    flash('Foto atualizada.', true);
-    reabrir(mat);
-  }catch(e){ flash('Erro ao salvar a foto: '+e.message, false); }
-}
-async function removerFoto(mat){
-  if(!confirm('Remover a foto deste militar?')) return;
-  try{
-    await rpc('carometro_del_foto', {p_token:sessao.token, p_matricula:mat});
-    await carregar();
-    flash('Foto removida.', true);
-    reabrir(mat);
-  }catch(e){ flash('Erro ao remover: '+e.message, false); }
-}
 
 async function carregar(){
   try{
