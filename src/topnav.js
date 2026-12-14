@@ -65,6 +65,7 @@
   const MODULOS = {
     p1: [
       {ic:'👥', t:'Efetivo', h:'efetivo.html'},
+      {ic:'📸', t:'Carômetro', h:'carometro.html'},
       {ic:'🗓️', t:'TTA — Treinamento Tático', h:'tta.html'},
       {ic:'🗂️', t:'Meus TTA', h:'meus-tta.html'},
       // Aux P1 / Admin Geral / CMT Cia → controle; demais → formulário.
