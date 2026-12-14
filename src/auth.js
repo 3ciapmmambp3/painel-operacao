@@ -761,7 +761,7 @@ function poeAplicarAvatarFoto(av, src){
   }
 }
 function poeAtualizarAvatares(src){
-  var avs=document.querySelectorAll('#user-avatar');
+  var avs=document.querySelectorAll('#user-avatar, #md-av');   // inclui o avatar grande do "Meu Dia"
   for(var i=0;i<avs.length;i++){ poeAplicarAvatarFoto(avs[i], src); }
 }
 function poeCarregarAvatar(s){
