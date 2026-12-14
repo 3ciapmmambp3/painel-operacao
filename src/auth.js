@@ -747,6 +747,42 @@ function poeToggleTema(){
   poeSyncTemaBtn();
   try{ window.dispatchEvent(new CustomEvent('poe-theme', { detail:{ theme:novo } })); }catch(e){}
 }
+/* Foto do próprio usuário no avatar do cabeçalho (todas as telas).
+   Cada um sempre pode ver a própria foto (carometro_foto). Cache na sessão
+   para não repetir a chamada a cada página. */
+function poeAplicarAvatarFoto(av, src){
+  if(!av) return;
+  if(src){
+    av.textContent='';
+    av.style.backgroundImage='url("'+src+'")';
+    av.style.backgroundSize='cover';
+    av.style.backgroundPosition='center 22%';
+    av.style.color='transparent';
+  }
+}
+function poeAtualizarAvatares(src){
+  var avs=document.querySelectorAll('#user-avatar');
+  for(var i=0;i<avs.length;i++){ poeAplicarAvatarFoto(avs[i], src); }
+}
+function poeCarregarAvatar(s){
+  if(!s || !s.token || !s.matricula) return;
+  var ck='poe_avatar_'+String(s.matricula).replace(/\D/g,'');
+  try{
+    var cached=sessionStorage.getItem(ck);
+    if(cached!==null){ if(cached) poeAtualizarAvatares(cached); return; }   // já resolvido nesta sessão
+  }catch(e){}
+  if(typeof SB_AUTH_URL==='undefined') return;
+  fetch(SB_AUTH_URL+'/rest/v1/rpc/carometro_foto', {
+    method:'POST',
+    headers:{'apikey':SB_AUTH_KEY,'Authorization':'Bearer '+SB_AUTH_KEY,'Content-Type':'application/json'},
+    body: JSON.stringify({ p_token:s.token, p_matricula:s.matricula })
+  }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+    var src = (d && d.imagem_b64) ? ('data:'+(d.imagem_mime||'image/jpeg')+';base64,'+d.imagem_b64)
+            : ((d && d.drive_id) ? ('https://lh3.googleusercontent.com/d/'+d.drive_id+'=w200') : '');
+    try{ sessionStorage.setItem(ck, src); }catch(e){}
+    if(src) poeAtualizarAvatares(src);
+  }).catch(function(){});
+}
 function poeRenderUserInfo(){
   var s=null;
   try{ s=JSON.parse(sessionStorage.getItem('poe_sessao_v2')||'null'); }catch(e){}
@@ -786,6 +822,7 @@ function poeRenderUserInfo(){
   if(!av){ av=document.createElement('span'); av.id='user-avatar'; info.insertBefore(av, info.firstChild); }
   av.style.cssText = POE_UI_STYLE_AV;
   av.textContent = initials;
+  poeCarregarAvatar(s);   // troca as iniciais pela foto do usuário (se houver)
 
   // nome: id padrão é "user-nome"; o admin usa "user-nome-hdr" — atualiza o que existir
   var nm = info.querySelector('#user-nome') || info.querySelector('#user-nome-hdr');
