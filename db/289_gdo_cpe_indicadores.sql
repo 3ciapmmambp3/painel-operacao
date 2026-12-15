@@ -134,7 +134,7 @@ begin
   from tot where cia is not null;
 
   select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) into v_metas
-    from gdo_metas m where m.ano = p_ano;
+    from gdo_metas_cpe m where m.ano = p_ano;
 
   return jsonb_build_object('ok',true,'ano',p_ano,'linhas',v_linhas,'metas',v_metas);
 end $$;

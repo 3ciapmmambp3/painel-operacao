@@ -200,7 +200,8 @@ create index if not exists idx_gdo_op_nat on public.gdo_operacoes (natureza_codi
 
 -- ─────────────────────────── METAS (administráveis) ───────────────────────
 -- indicador: MP|TD|VRAP|IPR|PAC|VCA|OAA|CAM ; cia: '1 CIA PM MAMB'… ou 'BPM'
-create table if not exists public.gdo_metas (
+-- ⚠️ NOME gdo_metas_cpe (não gdo_metas): já existe uma gdo_metas de outro módulo (ver db/291).
+create table if not exists public.gdo_metas_cpe (
   indicador    text not null,
   cia          text not null,
   ano          int  not null,
@@ -259,7 +260,7 @@ on conflict (chave) do nothing;
 do $$ declare t text;
 begin
   foreach t in array array['gdo_reds','gdo_envolvidos','gdo_veiculos','gdo_animais',
-                           'gdo_materiais','gdo_operacoes','gdo_metas','gdo_criterios'] loop
+                           'gdo_materiais','gdo_operacoes','gdo_metas_cpe','gdo_criterios'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists %I on public.%I', t||'_sel', t);
     execute format('create policy %I on public.%I for select using (true)', t||'_sel', t);
@@ -274,7 +275,7 @@ declare v_me record; v_metas jsonb; v_crit jsonb;
 begin
   select * into v_me from public._sessao_militar(p_token);
   if v_me.id is null then raise exception 'Sessão inválida ou expirada.'; end if;
-  select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) into v_metas from public.gdo_metas m;
+  select coalesce(jsonb_agg(to_jsonb(m)),'[]'::jsonb) into v_metas from public.gdo_metas_cpe m;
   select coalesce(jsonb_agg(to_jsonb(c)),'[]'::jsonb) into v_crit  from public.gdo_criterios c;
   return jsonb_build_object('ok',true,'metas',v_metas,'criterios',v_crit);
 end $$;
@@ -287,7 +288,7 @@ begin
   select * into v_me from public._sessao_militar(p_token);
   if v_me.id is null then raise exception 'Sessão inválida ou expirada.'; end if;
   if coalesce(v_me.nivel_acesso,'') <> 'admin_geral' then raise exception 'Só admin_geral edita metas.'; end if;
-  insert into public.gdo_metas (indicador, cia, ano, valor, updated_at, updated_by)
+  insert into public.gdo_metas_cpe (indicador, cia, ano, valor, updated_at, updated_by)
     values (upper(btrim(p_indicador)), btrim(p_cia), p_ano, coalesce(p_valor,0), now(), v_me.matricula)
   on conflict (indicador, cia, ano) do update set valor=excluded.valor, updated_at=now(), updated_by=excluded.updated_by;
   return jsonb_build_object('ok',true);
