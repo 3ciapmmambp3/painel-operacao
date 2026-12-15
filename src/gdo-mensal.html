@@ -279,8 +279,7 @@ function valCM(code,cia,mes){ const d=dataView(); return (d&&d[code]&&d[code][ci
 function valMesAtivas(code,mes){ return ciasAtivas().reduce((s,c)=>s+valCM(code,c,mes),0); }
 function somaInd(code){ return mesesSel().reduce((s,m)=>s+valMesAtivas(code,m),0); }
 function metaInd(code){
-  if(VIEW==='POE') return 0;                                  // POE: metas ainda não cadastradas
-  const m=(DADOS&&DADOS.met[code])||{};
+  const m=(DADOS&&DADOS.met[code])||{};                       // GAV: sigla · POE: código da natureza
   if(CIASEL.size===0) return Number(m['BPM'])||0;             // todas → meta BPM pactuada
   return ciasAtivas().reduce((s,c)=>s+(Number(m[c])||0),0);   // subconjunto → soma das Cias
 }
@@ -329,7 +328,7 @@ function render(){
   document.getElementById('vb-title').textContent = VIEW==='GAV'
     ? 'GAV — Indicadores do GDO · quanto maior, melhor'
     : 'POE — Operações · quanto mais próximo da meta, melhor';
-  const bm=document.getElementById('btn-metas'); if(bm) bm.style.display=(EH_ADMIN&&VIEW==='GAV')?'':'none';
+  const bm=document.getElementById('btn-metas'); if(bm) bm.style.display=EH_ADMIN?'':'none';
   renderPeriodo();
   renderQuadro();
   renderLegenda();
@@ -543,7 +542,7 @@ function pintarMapa(){
     const t=ly.getTooltip&&ly.getTooltip(); if(t&&t._container) t._container.style.opacity = on?1:.35;
   });
 }
-function metaDaCia(code,cia){ if(VIEW==='POE') return 0; return (DADOS&&DADOS.met[code]&&DADOS.met[code][cia])||0; }
+function metaDaCia(code,cia){ return (DADOS&&DADOS.met[code]&&DADOS.met[code][cia])||0; }
 
 // ───────── Excel ─────────
 document.getElementById('btn-excel').addEventListener('click',()=>{
@@ -587,15 +586,26 @@ document.getElementById('btn-ppt').addEventListener('click',async function(){
   finally{ btn.disabled=false; btn.textContent=txt; }
 });
 
-// ───────── Editor de metas (admin · só GAV) ─────────
+// ───────── Editor de metas (admin · GAV e POE) ─────────
 const modal=document.getElementById('metas-modal');
 document.getElementById('btn-metas').addEventListener('click',()=>{
   if(!DADOS) return;
-  document.getElementById('metas-ano').textContent=DADOS.ano;
-  let h='<table class="metas"><thead><tr><th class="esq">Cia</th>'+IND.map(i=>`<th title="${i.n}">${i.c}</th>`).join('')+'</tr></thead><tbody>';
-  h+=`<tr style="background:rgba(155,138,92,.08)"><td class="esq" style="font-weight:800;color:var(--gold)">BPM MAmb</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})['BPM']||''; return `<td><input type="number" min="0" data-c="BPM" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>';
-  CIAS.forEach(c=>{ h+=`<tr><td class="esq">${ciaCurta(c)}</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})[c]||''; return `<td><input type="number" min="0" data-c="${c}" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>'; });
-  h+='</tbody></table>';
+  const poe=(VIEW==='POE');
+  document.getElementById('metas-ano').textContent=DADOS.ano+(poe?' · POE (meta anual por natureza)':'');
+  let h;
+  if(!poe){
+    // GAV: Cias nas linhas, indicadores (siglas) nas colunas
+    h='<table class="metas"><thead><tr><th class="esq">Cia</th>'+IND.map(i=>`<th title="${i.n}">${i.c}</th>`).join('')+'</tr></thead><tbody>';
+    h+=`<tr style="background:rgba(155,138,92,.08)"><td class="esq" style="font-weight:800;color:var(--gold)">BPM MAmb</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})['BPM']||''; return `<td><input type="number" min="0" data-c="BPM" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>';
+    CIAS.forEach(c=>{ h+=`<tr><td class="esq">${ciaCurta(c)}</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})[c]||''; return `<td><input type="number" min="0" data-c="${c}" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>'; });
+    h+='</tbody></table>';
+  }else{
+    // POE: naturezas nas linhas (nomes longos), Cias nas colunas
+    const cols=['BPM',...CIAS];
+    h='<table class="metas"><thead><tr><th class="esq">Operação (natureza)</th>'+cols.map(c=>`<th>${c==='BPM'?'BPM':ciaCurta(c)}</th>`).join('')+'</tr></thead><tbody>';
+    POE_IND.forEach(i=>{ h+=`<tr><td class="esq" title="${i.c}">${i.n}</td>`+cols.map(c=>{ const m=(DADOS.met[i.c]||{})[c]||''; return `<td><input type="number" min="0" data-c="${c}" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>'; });
+    h+='</tbody></table>';
+  }
   document.getElementById('metas-grid').innerHTML=h;
   modal.classList.add('open');
 });
