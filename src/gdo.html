@@ -43,6 +43,8 @@
     .chipset .chip:hover{color:var(--text-white);}
     .chipset .chip.on{background:var(--gold);color:#1a1000;border-color:var(--gold-border);}
     .fg select:disabled{opacity:.5;cursor:not-allowed;}
+    .fg input[type=date]{background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:6px 9px;font-size:12px;color-scheme:dark;}
+    .periodo-line{font-size:12px;color:var(--text-muted);font-style:italic;margin:-6px 2px 16px;}
     /* dropdown de Cias (multi) */
     details.cias{position:relative;}
     details.cias>summary{list-style:none;cursor:pointer;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 12px;font-size:12px;white-space:nowrap;}
@@ -148,15 +150,14 @@
   </div>
 
   <div class="filtros">
-    <div class="fg"><label>Ano</label><select id="f-ano"></select></div>
-    <div class="fsep"></div>
-    <div class="fg"><label>Período — de</label><select id="f-mi"></select></div>
-    <div class="fg"><label>até</label><select id="f-mf"></select></div>
+    <div class="fg"><label>De</label><input type="date" id="f-di"></div>
+    <div class="fg"><label>Até</label><input type="date" id="f-df"></div>
+    <div class="fg"><label>Atalho de mês</label><div class="chipset" id="mes-chips"></div></div>
     <div class="fsep"></div>
     <div class="fg"><label>Cia</label><div class="chipset" id="cia-chips"></div></div>
     <div class="fsep"></div>
-    <div class="fg"><label>Pelotão</label><select id="f-pel" disabled title="Em breve — depende da normalização da fração dos REDS"><option>Todos</option></select></div>
-    <div class="fg"><label>Grupamento</label><select id="f-grp" disabled title="Em breve"><option>Todos</option></select></div>
+    <div class="fg"><label>Pelotão</label><select id="f-pel"><option value="">Todos</option></select></div>
+    <div class="fg"><label>Grupamento</label><select id="f-grp"><option value="">Todos</option></select></div>
     <div class="spacer"></div>
     <div class="btn-row" style="align-self:flex-end;">
       <button class="btn-outline" id="btn-ppt">📊 PowerPoint</button>
@@ -164,6 +165,7 @@
       <button class="btn-outline" id="btn-metas" style="display:none;">🎯 Metas</button>
     </div>
   </div>
+  <div class="periodo-line" id="periodo-line"></div>
 
   <div id="cards" class="cards"></div>
 
@@ -200,9 +202,9 @@
 const IND = [
   {c:'IPR', n:'INDICADOR DE POLICIAMENTO RURAL',                         u:'RATs',    ic:'⛰️'},
   {c:'TD',  n:'TRÁFICO DE DROGAS COM PRISÃO DO AUTOR',                   u:'REDS',    ic:'💊'},
-  {c:'MP',  n:'MANDADOS DE PRISÃO',                                      u:'prisões', ic:'🔒'},
+  {c:'MP',  n:'MANDADOS DE PRISÃO',                                      u:'prisões', ic:'⛓️'},
   {c:'VRAP',n:'VEÍCULOS RECUPERADOS E ADULTERADOS COM PRISÃO DO AUTOR',  u:'veículos',ic:'🚗'},
-  {c:'PAC', n:'PRISÃO DE AUTOR DE CRIMES AMBIENTAIS',                    u:'prisões', ic:'🐾'},
+  {c:'PAC', n:'PRISÃO DE AUTOR DE CRIMES AMBIENTAIS',                    u:'prisões', ic:'🧍'},
   {c:'VCA', n:'VEÍCULOS APREENDIDOS EM CRIMES AMBIENTAIS',               u:'veículos',ic:'🚙'},
   {c:'OAA', n:'OCORRÊNCIAS COM APREENSÃO DE ANIMAIS',                    u:'REDS',    ic:'🦜'},
   {c:'CAM', n:'APREENSÃO DE MATERIAIS EM CRIMES E INFRAÇÕES AMBIENTAIS', u:'REDS',    ic:'📦'},
@@ -232,9 +234,10 @@ document.querySelectorAll('.topnav-link[data-dropdown]').forEach(l=>l.addEventLi
 document.addEventListener('click',()=>{ document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')); });
 
 // ───────── estado ─────────
-let DADOS=null;             // {val, met, ano}
+let DADOS=null;             // {rows:[{cia,pel,gp,indicador,valor}], met, di, df, ano}
 let CIAS=[];                // cias presentes (ordenadas)
-let CIASEL=new Set();       // cias ativas (filtro) — vazio = todas
+let CIASEL=new Set();       // cias ativas (filtro) — vazio = BPM MAMB (todas)
+let PELSEL='', GPSEL='';    // pelotão / grupamento ('' = todos)
 let SEL='IPR';              // indicador em foco (mapa/destaque)
 let MAP=null, LYR=null, GEO=null;
 const fmt = n => (Number(n)||0).toLocaleString('pt-BR');
@@ -244,28 +247,32 @@ function ativa(c){ return CIASEL.size===0 || CIASEL.has(c); }
 function ciasAtivas(){ return CIASEL.size===0 ? CIAS.slice() : CIAS.filter(ativa); }
 
 async function carregar(){
-  const ano=parseInt(document.getElementById('f-ano').value);
-  const mi=parseInt(document.getElementById('f-mi').value), mf=parseInt(document.getElementById('f-mf').value);
+  const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
+  if(!di||!df) return;
   document.getElementById('matriz').innerHTML='<div class="loading">Carregando indicadores…</div>';
   try{
-    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores`,{method:'POST',headers:H,
-      body:JSON.stringify({p_token:sessao.token,p_ano:ano,p_mes_ini:mi,p_mes_fim:mf})});
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores_v2`,{method:'POST',headers:H,
+      body:JSON.stringify({p_token:sessao.token,p_data_ini:di,p_data_fim:df})});
     const j=await r.json();
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
-    const val={}, met={}; const ciaset=new Set();
-    IND.forEach(i=>{val[i.c]={};met[i.c]={};});
-    (j.linhas||[]).forEach(l=>{ if(!val[l.indicador])return; val[l.indicador][l.cia]=Number(l.valor)||0; ciaset.add(l.cia); });
+    const rows=(j.linhas||[]).map(l=>({cia:l.cia,pel:l.pel,gp:l.gp,indicador:l.indicador,valor:Number(l.valor)||0}))
+                             .filter(l=>ciaNum(l.cia)>0);
+    const met={}; IND.forEach(i=>met[i.c]={});
     (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
-    CIAS=[...ciaset].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
-    DADOS={val,met,ano,mi,mf};
-    montarCiaChips();
-    render();
+    CIAS=[...new Set(rows.map(x=>x.cia))].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
+    DADOS={rows,met,di:j.data_ini,df:j.data_fim,ano:j.ano};
+    montarCiaChips(); montarPelGp(); renderPeriodo(); render();
   }catch(e){
-    document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode as migrations 288/289/290 e carregue os dados (enviar_supabase.py).</span></div>';
+    document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode a migration db/295 e carregue os dados (enviar_supabase.py).</span></div>';
     document.getElementById('cards').innerHTML='';
   }
 }
-function somaAtivas(obj){ return ciasAtivas().reduce((s,c)=>s+(obj[c]||0),0); }
+// agregação respeitando os filtros de Cia/Pelotão/Grupamento
+function _match(r){ return (CIASEL.size===0||CIASEL.has(r.cia)) && (PELSEL===''||String(r.pel||'')===PELSEL) && (GPSEL===''||String(r.gp||'')===GPSEL); }
+function somaInd(ind){ return (DADOS?DADOS.rows:[]).reduce((s,r)=>s+((r.indicador===ind&&_match(r))?r.valor:0),0); }
+function valCiaInd(cia,ind){ return (DADOS?DADOS.rows:[]).reduce((s,r)=>s+((r.cia===cia&&r.indicador===ind&&(PELSEL===''||String(r.pel||'')===PELSEL)&&(GPSEL===''||String(r.gp||'')===GPSEL))?r.valor:0),0); }
+function metaCia(cia,ind){ return Number((DADOS.met[ind]||{})[cia])||0; }
+function metaAtivas(ind){ const m=DADOS.met[ind]||{}; if(CIASEL.size===0) return Number(m['BPM'])||0; return ciasAtivas().reduce((s,c)=>s+(Number(m[c])||0),0); }
 function pctOf(v,meta){ return (meta&&meta>0)? v/meta : null; }
 function statCard(p){ return p==null?'none':(p>=0.90?'ok':'bad'); }    // card: verde ≥90% senão vermelho (padrão quadro CPE)
 function clsCell(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p>=1?'v-ok':(p>=0.8?'v-warn':'v-bad'); }
@@ -274,8 +281,8 @@ function clsCell(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p
 function render(){
   // cards oficiais
   document.getElementById('cards').innerHTML = IND.map(i=>{
-    const acc=somaAtivas(DADOS.val[i.c]);
-    const meta=somaAtivas(DADOS.met[i.c]);
+    const acc=somaInd(i.c);
+    const meta=metaAtivas(i.c);
     const p=pctOf(acc,meta); const st=statCard(p);
     const pctTxt = p==null ? `<span class="badge none" title="sem meta cadastrada">—</span>`
                            : `<span class="badge ${st}">${Math.round(p*100)}%</span>`;
@@ -297,12 +304,12 @@ function render(){
   h+='</tr></thead><tbody>';
   CIAS.forEach(c=>{
     h+=`<tr data-cia="${c}" class="${ativa(c)?'':'off'}">`+`<td class="esq cia-n">${ciaCurta(c)}</td>`;
-    IND.forEach(i=>{ const v=DADOS.val[i.c][c]||0, m=(DADOS.met[i.c]||{})[c]||0;
+    IND.forEach(i=>{ const v=valCiaInd(c,i.c), m=metaCia(c,i.c);
       h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(m)}</span>`:''}</td>`; });
     h+='</tr>';
   });
   h+='</tbody><tfoot><tr><td class="esq">TOTAL</td>';
-  IND.forEach(i=>{ const tot=somaAtivas(DADOS.val[i.c]), mt=somaAtivas(DADOS.met[i.c]);
+  IND.forEach(i=>{ const tot=somaInd(i.c), mt=metaAtivas(i.c);
     h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(mt)}</span>`:''}</td>`; });
   h+='</tr></tfoot></table>';
   document.getElementById('matriz').innerHTML = CIAS.length? h : '<div class="empty">Sem dados para '+DADOS.ano+'. Carregue a extração (enviar_supabase.py).</div>';
@@ -314,15 +321,47 @@ function render(){
 // ───────── filtro de Cias ─────────
 function montarCiaChips(){
   const el=document.getElementById('cia-chips'); if(!el) return;
-  el.innerHTML=`<button class="chip ${CIASEL.size===0?'on':''}" data-all="1">Todas</button>`+
+  el.innerHTML=`<button class="chip ${CIASEL.size===0?'on':''}" data-all="1" title="BPM MAmb — todas as Cias">BPM MAMB</button>`+
     CIAS.map(c=>`<button class="chip ${CIASEL.has(c)?'on':''}" data-cia="${c}" title="${ciaNomeMapa(c)}">${ciaCurta(c)}</button>`).join('');
-  el.querySelector('[data-all]').addEventListener('click',()=>{ CIASEL.clear(); montarCiaChips(); render(); });
+  el.querySelector('[data-all]').addEventListener('click',()=>{ CIASEL.clear(); montarCiaChips(); montarPelGp(); render(); });
   el.querySelectorAll('[data-cia]').forEach(b=>b.addEventListener('click',()=>toggleCia(b.dataset.cia)));
 }
 function toggleCia(c){
   if(CIASEL.has(c)) CIASEL.delete(c); else CIASEL.add(c);
   if(CIASEL.size===CIAS.length) CIASEL.clear();
-  montarCiaChips(); render();
+  montarCiaChips(); montarPelGp(); render();
+}
+// Pelotão / Grupamento — opções dependem da Cia selecionada
+function montarPelGp(){
+  const pelSel=document.getElementById('f-pel'), gpSel=document.getElementById('f-grp');
+  if(!pelSel||!DADOS) return;
+  const base=DADOS.rows.filter(r=> CIASEL.size===0 || CIASEL.has(r.cia));
+  const pels=[...new Set(base.map(r=>r.pel).filter(x=>x!=null))].sort((a,b)=>a-b);
+  if(PELSEL && !pels.includes(Number(PELSEL))){ PELSEL=''; GPSEL=''; }
+  pelSel.innerHTML='<option value="">Todos</option>'+pels.map(p=>`<option value="${p}">${p}º Pel</option>`).join('');
+  pelSel.value=PELSEL;
+  const baseGp=base.filter(r=> PELSEL==='' || String(r.pel||'')===PELSEL);
+  const gps=[...new Set(baseGp.map(r=>r.gp).filter(x=>x!=null))].sort((a,b)=>a-b);
+  if(GPSEL && !gps.includes(Number(GPSEL))) GPSEL='';
+  gpSel.innerHTML='<option value="">Todos</option>'+gps.map(g=>`<option value="${g}">${g}º GP</option>`).join('');
+  gpSel.value=GPSEL;
+}
+// período / atalhos de mês
+function anoRef(){ const df=document.getElementById('f-df').value; return df?parseInt(df.slice(0,4)):new Date().getFullYear(); }
+function setPeriodo(di,df){ document.getElementById('f-di').value=di; document.getElementById('f-df').value=df; carregar(); }
+function renderPeriodo(){
+  const el=document.getElementById('periodo-line'); if(!el||!DADOS) return;
+  const f=s=>{ const d=new Date(s+'T00:00:00'); return isNaN(d)?s:d.toLocaleDateString('pt-BR'); };
+  el.textContent=`Período: ${f(DADOS.di)} a ${f(DADOS.df)}`;
+}
+function montarMesAtalhos(){
+  const el=document.getElementById('mes-chips'); if(!el) return;
+  el.innerHTML=`<button class="chip" data-m="ano">Ano</button>`+MES.map((m,k)=>`<button class="chip" data-m="${k+1}">${m}</button>`).join('');
+  el.querySelector('[data-m="ano"]').addEventListener('click',()=>{ const Y=anoRef(); setPeriodo(`${Y}-01-01`,`${Y}-12-31`); });
+  el.querySelectorAll('[data-m]:not([data-m="ano"])').forEach(b=>b.addEventListener('click',()=>{
+    const Y=anoRef(), mm=parseInt(b.dataset.m), p2=n=>String(n).padStart(2,'0'), last=new Date(Y,mm,0).getDate();
+    setPeriodo(`${Y}-${p2(mm)}-01`,`${Y}-${p2(mm)}-${p2(last)}`);
+  }));
 }
 
 // ───────── mapa ─────────
@@ -342,7 +381,7 @@ function isolarCia(c){
   if(CIASEL.size===1 && CIASEL.has(c)) CIASEL.clear();
   else CIASEL=new Set([c]);
   if(CIASEL.size===CIAS.length) CIASEL.clear();
-  montarCiaChips(); render();
+  montarCiaChips(); montarPelGp(); render();
 }
 function montarLegendaCias(){
   const el=document.getElementById('map-legend'); if(!el||!GEO) return;
@@ -379,11 +418,11 @@ function pintarMapa(){
 document.getElementById('btn-excel').addEventListener('click',()=>{
   if(!DADOS) return;
   const aoa=[['Cia',...IND.map(i=>i.c)]];
-  ciasAtivas().forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>DADOS.val[i.c][c]||0)]));
-  aoa.push(['TOTAL',...IND.map(i=>somaAtivas(DADOS.val[i.c]))]);
-  aoa.push([]); aoa.push(['Meta anual',...IND.map(i=>somaAtivas(DADOS.met[i.c])||'')]);
+  ciasAtivas().forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>valCiaInd(c,i.c))]));
+  aoa.push(['TOTAL',...IND.map(i=>somaInd(i.c))]);
+  aoa.push([]); aoa.push(['Meta',...IND.map(i=>metaAtivas(i.c)||'')]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'GDO '+DADOS.ano);
-  XLSX.writeFile(wb,`GDO_${DADOS.ano}_${MES[DADOS.mi-1]}-${MES[DADOS.mf-1]}.xlsx`);
+  XLSX.writeFile(wb,`GDO_${DADOS.di}_a_${DADOS.df}.xlsx`);
 });
 
 // ───────── PowerPoint (padrão PMMG) ─────────
@@ -399,13 +438,13 @@ document.getElementById('btn-ppt').addEventListener('click',async function(){
     s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:0.28,h:7.5,fill:{color:VERDE}});
     s.addText(`METAS PACTUADAS COM O BPM MAMB PARA O ANO DE ${DADOS.ano} (CPE)`,
       {x:0.6,y:0.25,w:12.1,h:0.9,align:'center',bold:true,fontSize:24,color:VERDE,fontFace:'Arial'});
-    const per = (DADOS.mi===1&&DADOS.mf===12)?'':`  ·  ${MES[DADOS.mi-1]}–${MES[DADOS.mf-1]}`;
+    const per = `  ·  ${DADOS.di} a ${DADOS.df}`;
     // grid 4x2
     const X0=0.75, Y0=1.35, CW=2.95, CH=2.55, GX=0.17, GY=0.25;
     IND.forEach((i,idx)=>{
       const col=idx%4, row=Math.floor(idx/4);
       const x=X0+col*(CW+GX), y=Y0+row*(CH+GY);
-      const acc=somaAtivas(DADOS.val[i.c]), meta=somaAtivas(DADOS.met[i.c]);
+      const acc=somaInd(i.c), meta=metaAtivas(i.c);
       const p=pctOf(acc,meta); const ok=(p!=null&&p>=0.90);
       s.addShape(pptx.ShapeType.roundRect,{x,y,w:CW,h:CH,rectRadius:0.12,fill:{color:'FFFFFF'},line:{color:'D8D2C4',width:1},shadow:{type:'outer',blur:6,offset:2,color:'BBBBBB',opacity:.5}});
       s.addShape(pptx.ShapeType.ellipse,{x:x+0.18,y:y+0.18,w:0.62,h:0.62,fill:{color:VERDE}});
@@ -437,11 +476,11 @@ document.getElementById('btn-ppt').addEventListener('click',async function(){
     const head=['Cia',...IND.map(i=>i.c)];
     const rows=[head.map(t=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:VERDE},align:'center',fontSize:11}}))];
     ciasAtivas().forEach((c,ri)=>{ rows.push([{text:ciaCurta(c),options:{bold:true,align:'left'}},
-      ...IND.map(i=>({text:fmt(DADOS.val[i.c][c]||0),options:{align:'center'}}))].map(cel=>({...cel,options:{...cel.options,fill:{color:ri%2?'FFFFFF':'ECE8DE'},fontSize:11,color:ESC}}))); });
+      ...IND.map(i=>({text:fmt(valCiaInd(c,i.c)),options:{align:'center'}}))].map(cel=>({...cel,options:{...cel.options,fill:{color:ri%2?'FFFFFF':'ECE8DE'},fontSize:11,color:ESC}}))); });
     rows.push([{text:'TOTAL',options:{bold:true,align:'left',color:'FFFFFF',fill:{color:VERDE2}}},
-      ...IND.map(i=>({text:fmt(somaAtivas(DADOS.val[i.c])),options:{align:'center',bold:true,color:'FFFFFF',fill:{color:VERDE2}}}))]);
+      ...IND.map(i=>({text:fmt(somaInd(i.c)),options:{align:'center',bold:true,color:'FFFFFF',fill:{color:VERDE2}}}))]);
     s2.addTable(rows,{x:0.6,y:1.3,w:12.1,colW:[2.0,...IND.map(()=>1.44)],border:{type:'solid',color:'D8D2C4',pt:1},valign:'middle',rowH:0.5});
-    await pptx.writeFile({fileName:`GDO_${DADOS.ano}_${MES[DADOS.mi-1]}-${MES[DADOS.mf-1]}.pptx`});
+    await pptx.writeFile({fileName:`GDO_${DADOS.di}_a_${DADOS.df}.pptx`});
   }catch(e){ alert('Erro ao gerar PowerPoint: '+(e.message||e)); }
   finally{ btn.disabled=false; btn.textContent=txt; }
 });
@@ -479,14 +518,13 @@ document.getElementById('metas-save').addEventListener('click',async function(){
 
 // ───────── init ─────────
 (function(){
-  const sel=document.getElementById('f-ano'); const anoAtual=new Date().getFullYear();
-  for(let a=anoAtual; a>=anoAtual-2; a--){ const o=document.createElement('option'); o.value=a; o.textContent=a; sel.appendChild(o); }
-  sel.value=anoAtual; sel.addEventListener('change',carregar);
-  const mi=document.getElementById('f-mi'), mf=document.getElementById('f-mf');
-  MES.forEach((m,k)=>{ mi.add(new Option(m,k+1)); mf.add(new Option(m,k+1)); });
-  mi.value=1; mf.value=12;
-  mi.addEventListener('change',()=>{ if(parseInt(mf.value)<parseInt(mi.value)) mf.value=mi.value; carregar(); });
-  mf.addEventListener('change',()=>{ if(parseInt(mf.value)<parseInt(mi.value)) mi.value=mf.value; carregar(); });
+  const y=new Date().getFullYear(), hoje=new Date(), p2=n=>String(n).padStart(2,'0');
+  const di=document.getElementById('f-di'), df=document.getElementById('f-df');
+  di.value=`${y}-01-01`; df.value=`${y}-${p2(hoje.getMonth()+1)}-${p2(hoje.getDate())}`;
+  di.addEventListener('change',carregar); df.addEventListener('change',carregar);
+  document.getElementById('f-pel').addEventListener('change',e=>{ PELSEL=e.target.value; GPSEL=''; montarPelGp(); render(); });
+  document.getElementById('f-grp').addEventListener('change',e=>{ GPSEL=e.target.value; render(); });
+  montarMesAtalhos();
   initMapa();
   carregar();
 })();
