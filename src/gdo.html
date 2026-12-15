@@ -38,6 +38,11 @@
     .fsep{width:1px;align-self:stretch;background:var(--border);margin:0 2px;}
     .spacer{flex:1;}
     .btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+    .chipset{display:flex;gap:4px;flex-wrap:wrap;}
+    .chipset .chip{background:var(--bg-dark);color:var(--text-muted);border:1px solid var(--border);border-radius:6px;padding:6px 11px;font-size:11.5px;font-weight:700;cursor:pointer;}
+    .chipset .chip:hover{color:var(--text-white);}
+    .chipset .chip.on{background:var(--gold);color:#1a1000;border-color:var(--gold-border);}
+    .fg select:disabled{opacity:.5;cursor:not-allowed;}
     /* dropdown de Cias (multi) */
     details.cias{position:relative;}
     details.cias>summary{list-style:none;cursor:pointer;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 12px;font-size:12px;white-space:nowrap;}
@@ -147,11 +152,10 @@
     <div class="fg"><label>Período — de</label><select id="f-mi"></select></div>
     <div class="fg"><label>até</label><select id="f-mf"></select></div>
     <div class="fsep"></div>
-    <div class="fg"><label>Cias</label>
-      <details class="cias" id="dd-cias"><summary id="cias-sum">Todas as Cias</summary>
-        <div class="pane" id="cias-pane"></div>
-      </details>
-    </div>
+    <div class="fg"><label>Cia</label><div class="chipset" id="cia-chips"></div></div>
+    <div class="fsep"></div>
+    <div class="fg"><label>Pelotão</label><select id="f-pel" disabled title="Em breve — depende da normalização da fração dos REDS"><option>Todos</option></select></div>
+    <div class="fg"><label>Grupamento</label><select id="f-grp" disabled title="Em breve"><option>Todos</option></select></div>
     <div class="spacer"></div>
     <div class="btn-row" style="align-self:flex-end;">
       <button class="btn-outline" id="btn-ppt">📊 PowerPoint</button>
@@ -224,7 +228,7 @@ if(sessao){
   if(EH_ADMIN) document.getElementById('btn-metas').style.display='';
 }
 document.querySelectorAll('.topnav-link[data-dropdown]').forEach(l=>l.addEventListener('click',e=>{e.stopPropagation();const dd=document.getElementById(l.dataset.dropdown);const a=dd.classList.contains('open');document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open'));if(!a)dd.classList.add('open');}));
-document.addEventListener('click',e=>{ document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')); const dd=document.getElementById('dd-cias'); if(dd&&dd.open&&!dd.contains(e.target))dd.open=false; });
+document.addEventListener('click',()=>{ document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')); });
 
 // ───────── estado ─────────
 let DADOS=null;             // {val, met, ano}
@@ -253,7 +257,7 @@ async function carregar(){
     (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
     CIAS=[...ciaset].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
     DADOS={val,met,ano,mi,mf};
-    montarCias();
+    montarCiaChips();
     render();
   }catch(e){
     document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode as migrations 288/289/290 e carregue os dados (enviar_supabase.py).</span></div>';
@@ -307,28 +311,17 @@ function render(){
 }
 
 // ───────── filtro de Cias ─────────
-function montarCias(){
-  const pane=document.getElementById('cias-pane');
-  pane.innerHTML = `<label><input type="checkbox" id="cia-all" ${CIASEL.size===0?'checked':''}> <b>Todas as Cias</b></label><hr>`+
-    CIAS.map(c=>`<label><input type="checkbox" class="cia-ck" value="${c}" ${ativa(c)&&CIASEL.size>0?'checked':''}> ${ciaCurta(c)}</label>`).join('');
-  pane.querySelector('#cia-all').addEventListener('change',e=>{ if(e.target.checked){ CIASEL.clear(); } else { CIASEL=new Set(CIAS); } sumCias(); render(); montarChecks(); });
-  pane.querySelectorAll('.cia-ck').forEach(ck=>ck.addEventListener('change',()=>{
-    CIASEL=new Set([...pane.querySelectorAll('.cia-ck:checked')].map(x=>x.value));
-    sumCias(); render(); montarChecks();
-  }));
-  sumCias();
+function montarCiaChips(){
+  const el=document.getElementById('cia-chips'); if(!el) return;
+  el.innerHTML=`<button class="chip ${CIASEL.size===0?'on':''}" data-all="1">Todas</button>`+
+    CIAS.map(c=>`<button class="chip ${CIASEL.has(c)?'on':''}" data-cia="${c}" title="${ciaNomeMapa(c)}">${ciaCurta(c)}</button>`).join('');
+  el.querySelector('[data-all]').addEventListener('click',()=>{ CIASEL.clear(); montarCiaChips(); render(); });
+  el.querySelectorAll('[data-cia]').forEach(b=>b.addEventListener('click',()=>toggleCia(b.dataset.cia)));
 }
-function montarChecks(){
-  const pane=document.getElementById('cias-pane'); if(!pane)return;
-  const all=pane.querySelector('#cia-all'); if(all) all.checked = CIASEL.size===0;
-  pane.querySelectorAll('.cia-ck').forEach(ck=>ck.checked = CIASEL.size>0 && CIASEL.has(ck.value));
-}
-function sumCias(){ document.getElementById('cias-sum').textContent = CIASEL.size===0?'Todas as Cias':(CIASEL.size+' Cia'+(CIASEL.size>1?'s':'')); }
 function toggleCia(c){
-  if(CIASEL.size===0){ CIASEL=new Set(CIAS); }      // "todas" → materializa p/ remover 1
   if(CIASEL.has(c)) CIASEL.delete(c); else CIASEL.add(c);
-  if(CIASEL.size===CIAS.length) CIASEL.clear();      // todas marcadas = "todas"
-  sumCias(); montarChecks(); render();
+  if(CIASEL.size===CIAS.length) CIASEL.clear();
+  montarCiaChips(); render();
 }
 
 // ───────── mapa ─────────
@@ -348,7 +341,7 @@ function isolarCia(c){
   if(CIASEL.size===1 && CIASEL.has(c)) CIASEL.clear();
   else CIASEL=new Set([c]);
   if(CIASEL.size===CIAS.length) CIASEL.clear();
-  sumCias(); montarChecks(); render();
+  montarCiaChips(); render();
 }
 function montarLegendaCias(){
   const el=document.getElementById('map-legend'); if(!el||!GEO) return;
