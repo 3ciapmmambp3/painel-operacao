@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<script>
+(function(){ var s; try{ s=localStorage.getItem('poe_theme'); }catch(e){} document.documentElement.setAttribute('data-theme', s||'dark'); })();
+</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quadro Mensal GAV/POE — GDO/CPE BPM MAmb</title>
+  <link rel="stylesheet" href="styles/global.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="auth.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <script src="pwa.js" defer></script>
+  <style>
+    body{display:flex;flex-direction:column;min-height:100vh;}
+    .topnav{display:flex;align-items:center;gap:2px;background:var(--bg-dark);border-bottom:1px solid var(--border);padding:0 16px;position:relative;z-index:100;flex-wrap:wrap;}
+    .topnav-link{display:flex;align-items:center;gap:5px;padding:11px 9px;color:var(--text-muted);font-size:11px;font-weight:700;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none;}
+    .topnav-link:hover{color:var(--text-white);}
+    .topnav-link.active{color:var(--gold);border-bottom-color:var(--gold);}
+    .topnav-dropdown{display:none;position:absolute;top:100%;left:0;background:var(--bg-card);border:1px solid var(--border);border-radius:0 0 8px 8px;min-width:190px;box-shadow:0 12px 24px rgba(0,0,0,.4);padding:6px;}
+    .topnav-dropdown.open{display:block;}
+    .topnav-dropdown a{display:block;padding:9px 12px;color:var(--text-white);font-size:12.5px;border-radius:6px;text-decoration:none;}
+    .topnav-dropdown a:hover{background:var(--bg-hover);color:var(--gold);}
+
+    .wrap{width:100%;max-width:1320px;margin:0 auto;padding:18px 20px 46px;flex:1;}
+
+    /* ── alternância de visão GAV | POE ── */
+    .viewbar{display:flex;align-items:center;gap:8px;margin:2px 0 12px;flex-wrap:wrap;}
+    .viewbar .vb{background:var(--bg-dark);color:var(--text-muted);border:1px solid var(--border);border-radius:7px;padding:8px 22px;font-weight:800;font-size:14px;cursor:pointer;letter-spacing:.5px;}
+    .viewbar .vb:hover{color:var(--text-white);}
+    .viewbar .vb.active{background:var(--gold);color:#1a1000;border-color:var(--gold-border);}
+    .viewbar .vb-title{font-size:12.5px;color:var(--text-muted);font-weight:600;}
+    .spacer{flex:1;}
+    .btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+
+    /* ── barra de filtros ── */
+    .filtros2{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:10px;}
+    .filtros2 .fg{display:flex;flex-direction:column;gap:4px;}
+    .filtros2 label{font-size:10px;text-transform:uppercase;letter-spacing:.6px;color:var(--text-hint);font-weight:700;}
+    .filtros2 select{background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:12px;}
+    .filtros2 select:disabled{opacity:.5;cursor:not-allowed;}
+    .fsep{width:1px;align-self:stretch;background:var(--border);margin:0 2px;}
+    .chipset{display:flex;gap:4px;flex-wrap:wrap;}
+    .chipset .chip{background:var(--bg-dark);color:var(--text-muted);border:1px solid var(--border);border-radius:6px;padding:6px 11px;font-size:11.5px;font-weight:700;cursor:pointer;}
+    .chipset .chip:hover{color:var(--text-white);}
+    .chipset .chip.on{background:var(--gold);color:#1a1000;border-color:var(--gold-border);}
+
+    .periodo{font-size:12px;color:var(--text-muted);text-align:right;margin:2px 2px 8px;font-style:italic;}
+
+    /* ── quadro mensal ── */
+    .quadrowrap{padding:0;overflow:hidden;}
+    .tblwrap{overflow-x:auto;}
+    table.quadro{width:100%;border-collapse:collapse;font-size:11.5px;min-width:1000px;}
+    table.quadro th,table.quadro td{padding:6px 7px;border:1px solid var(--border);text-align:center;white-space:nowrap;}
+    table.quadro thead th{background:var(--bg-dark);color:var(--text-white);font-size:10px;text-transform:uppercase;letter-spacing:.2px;}
+    table.quadro td.esq,table.quadro th.esq{text-align:left;}
+    table.quadro tbody tr{cursor:pointer;}
+    table.quadro tbody tr:hover{outline:2px solid var(--gold-border);outline-offset:-2px;}
+    table.quadro tr.sel td{background:rgba(155,138,92,.1);}
+    table.quadro .lbl{font-weight:700;color:var(--text-white);}
+    table.quadro td.esq{color:var(--text-white);}
+    table.quadro .grp-pog td.esq{border-left:4px solid #b9a26a;}
+    table.quadro .grp-amb td.esq{border-left:4px solid #3fa85f;}
+    table.quadro .grp-neu td.esq{border-left:4px solid #5b9bd5;}
+    table.quadro td.mhot{background:rgba(155,138,92,.16);}
+    table.quadro th.mhot{background:#5a4e2e;color:#fff;}
+    table.quadro tfoot td{background:var(--bg-dark);color:var(--text-white);font-weight:800;border-top:2px solid var(--gold);}
+
+    .b-orange,.b-yellow,.b-green,.b-gold,.b-red{font-weight:800;border-radius:4px;display:inline-block;padding:1px 7px;min-width:42px;}
+    .b-orange{background:#e08a1e;color:#1a1000;}
+    .b-yellow{background:#e9d534;color:#1a1000;}
+    .b-green{background:#2ea043;color:#fff;}
+    .b-gold{background:#c8a93a;color:#1a1000;}
+    .b-red{background:#c0392b;color:#fff;}
+    .legenda-bands{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 2px 18px;font-size:11px;color:var(--text-muted);}
+    .legenda-bands .lgb{display:inline-flex;align-items:center;gap:5px;}
+    .legenda-bands .lgb i{width:22px;height:12px;border-radius:3px;display:inline-block;}
+
+    .sec{font-size:13px;font-weight:800;color:var(--gold);margin:4px 2px 11px;display:flex;align-items:center;gap:8px;}
+    .cols2{margin-top:6px;max-width:760px;}
+    .card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:18px;}
+    #mapa{height:430px;border-radius:9px;overflow:hidden;background:var(--bg-dark);}
+    .leaflet-container{background:#0d1512;font:inherit;}
+    .map-legend{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--text-muted);flex-wrap:wrap;}
+    .leaflet-tooltip.cia-label{background:transparent;border:none;box-shadow:none;color:#fff;font-size:11px;font-weight:800;line-height:1.15;text-align:center;white-space:nowrap;padding:0;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.95);pointer-events:none;}
+    .leaflet-tooltip.cia-label::before{display:none;}
+    .cia-label .cl-v{font-weight:600;font-size:10px;opacity:.95;}
+    .cia-label .cl-sede{font-weight:600;font-size:10px;opacity:.95;color:#ffe9b0;}
+    /* ranking por Cia */
+    .cols2{display:grid;grid-template-columns:1.1fr .9fr;gap:16px;align-items:start;max-width:100%;}
+    @media(max-width:960px){ .cols2{grid-template-columns:1fr;} }
+    table.rank{width:100%;border-collapse:collapse;font-size:12px;}
+    table.rank td{padding:7px 8px;border-bottom:1px solid var(--border);color:var(--text-white);}
+    table.rank tr{cursor:pointer;}
+    table.rank tr:hover{background:var(--bg-hover);}
+    table.rank tr.off{opacity:.4;}
+    table.rank .pos{font-weight:800;color:var(--gold);width:34px;text-align:center;}
+    table.rank .nm{font-weight:700;}
+    table.rank .sub{display:block;font-size:9.5px;color:var(--text-hint);font-weight:400;}
+    table.rank .dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px;vertical-align:middle;}
+    table.rank .val{text-align:right;font-weight:800;}
+    table.rank .pc{text-align:right;width:70px;}
+    .map-legend .cia-chip{display:inline-flex;align-items:center;gap:5px;}
+    .map-legend .cia-chip i{width:11px;height:11px;border-radius:3px;display:inline-block;flex-shrink:0;}
+    .map-legend .leg-hint{margin-left:auto;color:var(--text-hint);}
+
+    .loading,.empty{color:var(--text-muted);text-align:center;padding:46px 0;font-size:13px;}
+    #metas-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:500;padding:16px;}
+    #metas-modal.open{display:flex;}
+    .modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;max-width:900px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px;}
+    .modal-box h3{color:var(--gold);font-size:15px;margin:0 0 12px;}
+    table.metas{width:100%;border-collapse:collapse;font-size:12px;}
+    table.metas th,table.metas td{padding:5px 7px;border-bottom:1px solid var(--border);text-align:center;}
+    table.metas th.esq,table.metas td.esq{text-align:left;color:var(--text-muted);}
+    table.metas input{width:70px;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:5px;padding:4px 6px;text-align:center;font-size:12px;}
+    .muted{color:var(--text-muted);font-size:11.5px;}
+  </style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="header-shields"><img src="assets/escudo-cpe.png" alt="CPE" onerror="this.style.display='none'"><img src="assets/escudo-pmmg.png" alt="PMMG" onerror="this.style.display='none'"><img src="assets/brasao-bpmmamb.png" alt="BPM MAMB" onerror="this.style.display='none'"></div><div class="header-div"></div>
+    <div class="header-title"><div class="header-kicker">CPE · BPM MAmb</div>
+      <h1>DESEMPENHO OPERACIONAL — GDO</h1>
+      <p>Indicadores CPE · 7 Cias do BPM MAmb</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div id="user-info" style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer;padding:5px 10px;border:1px solid var(--border);border-radius:5px;" onclick="window.location.href='perfil.html'" title="Meu Perfil">
+      <span id="user-avatar" style="width:22px;height:22px;border-radius:50%;background:var(--gold);color:#1a1000;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">?</span>
+      <span id="user-nome">—</span>
+      <span id="user-badge" style="font-size:10px;padding:1px 6px;border-radius:3px;font-weight:700;"></span>
+    </div>
+    <button class="btn-outline" onclick="localStorage.removeItem('poe_sessao_v2');sessionStorage.removeItem('poe_sessao_v2');localStorage.removeItem('poe_sessao');window.location.href='index.html'">Sair</button>
+  </div>
+</header>
+
+<script src="topnav.js" data-ativo="go"></script>
+
+<div class="wrap">
+
+  <div class="viewbar">
+    <a class="btn-outline" href="gdo.html" style="text-decoration:none;align-self:center;margin-right:6px;">← Painel (cards & comparativo)</a>
+    <button class="vb active" data-view="GAV">GAV</button>
+    <button class="vb" data-view="POE">POE</button>
+    <span class="vb-title" id="vb-title">—</span>
+    <span class="spacer"></span>
+    <span class="btn-row">
+      <button class="btn-outline" id="btn-ppt">📊 PowerPoint</button>
+      <button class="btn-outline" id="btn-excel">⬇ Excel</button>
+      <button class="btn-outline" id="btn-metas" style="display:none;">🎯 Metas</button>
+    </span>
+  </div>
+
+  <div class="filtros2">
+    <div class="fg"><label>Ano</label><select id="f-ano"></select></div>
+    <div class="fsep"></div>
+    <div class="fg"><label>Cia</label><div class="chipset" id="cia-chips"></div></div>
+    <div class="fsep"></div>
+    <div class="fg"><label>Pelotão</label><select id="f-pel" disabled title="Em breve — depende da normalização da fração dos REDS (mesma etapa do mapa por pelotão)"><option>Todos</option></select></div>
+    <div class="fg"><label>Grupamento</label><select id="f-grp" disabled title="Em breve"><option>Todos</option></select></div>
+  </div>
+  <div class="filtros2">
+    <div class="fg" style="width:100%"><label>Mês</label><div class="chipset" id="mes-chips"></div></div>
+  </div>
+
+  <div class="periodo" id="periodo">Período dos dados: —</div>
+
+  <div class="card quadrowrap"><div id="quadro" class="tblwrap"><div class="loading">Carregando…</div></div></div>
+  <div class="legenda-bands" id="legenda-bands"></div>
+
+  <div class="cols2">
+    <div>
+      <div class="sec">🗺️ Mapa por Cia — <span id="map-ind" style="color:var(--text-white)">—</span></div>
+      <div class="card" style="padding:12px;">
+        <div id="mapa"></div>
+        <div class="map-legend" id="map-legend"></div>
+      </div>
+    </div>
+    <div>
+      <div class="sec">🏆 Ranking por Cia — <span id="rank-ind" style="color:var(--text-white)">—</span></div>
+      <div class="card" id="ranking"></div>
+    </div>
+  </div>
+
+</div>
+
+<div id="metas-modal"><div class="modal-box">
+  <h3>Metas anuais por indicador × Cia — <span id="metas-ano"></span></h3>
+  <div class="muted" style="margin-bottom:10px;">Edite e salve. Afeta o cálculo de atingimento (% da meta). Somente Admin Geral.</div>
+  <div id="metas-grid"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+    <button class="btn-outline" id="metas-cancel">Fechar</button>
+    <button class="btn-gold" id="metas-save">Salvar metas</button>
+  </div>
+</div></div>
+
+<script>
+// ───────── indicadores ─────────
+// GAV = 8 indicadores do GDO (dados prontos). "quanto maior, melhor".
+const IND = [
+  {c:'IPR', q:'POLICIAMENTO RURAL',              n:'Indicador de Policiamento Rural',               grp:'amb'},
+  {c:'TD',  q:'TRÁFICO DE DROGAS',               n:'Tráfico de drogas com prisão do autor',         grp:'amb'},
+  {c:'MP',  q:'MANDADO DE PRISÃO',               n:'Mandados de prisão',                            grp:'pog'},
+  {c:'VRAP',q:'VEÍCULO RECUPERADO',              n:'Veículos recuperados/adulterados c/ prisão',    grp:'pog'},
+  {c:'PAC', q:'PRISÃO CRIME AMBIENTAL',          n:'Prisão de autor de crimes ambientais',          grp:'amb'},
+  {c:'VCA', q:'VEÍCULOS AP. CRIME AMBIENTAL',    n:'Veículos apreendidos em crimes ambientais',     grp:'amb'},
+  {c:'OAA', q:'REDS COM ANIMAIS APREENDIDOS',    n:'Ocorrências com apreensão de animais',          grp:'amb'},
+  {c:'CAM', q:'MATERIAIS AP. CRIMES AMBIENTAIS', n:'Apreensão de materiais em crimes ambientais',   grp:'amb'},
+];
+// POE = operações por natureza (dados só após extração do BISP). "proximidade da meta".
+const POE_IND = [
+  {c:'Y02002', q:'OPERAÇÃO ANTIDROGAS',                n:'Operação Antidrogas',                 grp:'pog'},
+  {c:'Y02999', q:'OPERAÇÕES C. CRIME ORGANIZADO',      n:'Operações contra o Crime Organizado', grp:'pog'},
+  {c:'Y11001', q:'FISCALIZAÇÃO T. ANIMAIS SILVESTRES', n:'Fiscalização Tráfico Animais Silvestres', grp:'amb'},
+  {c:'Y12001', q:'FISCALIZAÇÃO DE LOCAIS DE DESMATE',  n:'Fiscalização de Locais de Desmate',   grp:'amb'},
+  {c:'Y12012', q:'FISCALIZAÇÃO UNIDADES DE CONSERVAÇÃO',n:'Fiscalização de Unidades de Conservação', grp:'amb'},
+  {c:'Y12013', q:'FISCALIZAÇÃO ZONA RURAL',            n:'Fiscalização em Zona Rural',          grp:'amb'},
+  {c:'Y04011', q:'OPERAÇÃO DE FISCALIZAÇÃO DE TRÂNSITO',n:'Operação de Fiscalização de Trânsito',grp:'pog'},
+  {c:'Y04012', q:'OPERAÇÃO LEI SECA',                  n:'Operação Lei Seca',                   grp:'pog'},
+  {c:'Y02007', q:'OPERAÇÃO DE COMBATE F. R. CARGA',    n:'Operação de Combate ao F./R. de Carga', grp:'pog'},
+  {c:'Y02005', q:'OPERAÇÃO DE COMBATE CD',             n:'Operação de Combate ao CD',           grp:'pog'},
+  {c:'Y09001', q:'POLICIAMENTO DE EVENTO E.',          n:'Policiamento de Evento Especial',     grp:'pog'},
+  {c:'Y09003', q:'POLICIAMENTO DE BAILE, FESTA, SHOW', n:'Policiamento de Baile/Festa/Show',    grp:'pog'},
+];
+const MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const MESEXT=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+const H = {'apikey':SB_AUTH_KEY,'Authorization':'Bearer '+SB_AUTH_KEY,'Content-Type':'application/json'};
+
+const sessao = (function(){
+  const raw = sessionStorage.getItem('poe_sessao_v2');
+  if(!raw){ location.href='index.html'; return null; }
+  try{ const s=JSON.parse(raw); if(!s||!s.id){ location.href='index.html'; return null; } return s; }
+  catch(e){ location.href='index.html'; return null; }
+})();
+let EH_ADMIN=false;
+if(sessao){
+  document.getElementById('user-nome').textContent = sessao.nome||sessao.matricula;
+  document.getElementById('user-avatar').textContent = (sessao.nome||'U').split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+  const nivel=sessao.nivel_acesso;
+  const mb={admin_geral:['ADMIN GERAL','rgba(155,138,92,.2)','var(--gold)','var(--gold-border)'],admin:['ADMIN','rgba(155,138,92,.2)','var(--gold)','var(--gold-border)'],admin_pelotao:['ADMIN PELOTÃO','rgba(255,152,0,.15)','#ffa726','rgba(255,152,0,.4)'],admin_gp:['ADMIN GP','rgba(255,152,0,.15)','#ffa726','rgba(255,152,0,.4)']};
+  const info=mb[nivel]||['OPERACIONAL','rgba(66,165,245,.15)','var(--info)','rgba(66,165,245,.3)'];
+  const b=document.getElementById('user-badge'); b.textContent=info[0];
+  b.style.cssText=`font-size:10px;padding:1px 6px;border-radius:3px;font-weight:700;background:${info[1]};color:${info[2]};border:1px solid ${info[3]};`;
+  EH_ADMIN = (nivel==='admin_geral');
+}
+document.querySelectorAll('.topnav-link[data-dropdown]').forEach(l=>l.addEventListener('click',e=>{e.stopPropagation();const dd=document.getElementById(l.dataset.dropdown);const a=dd.classList.contains('open');document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open'));if(!a)dd.classList.add('open');}));
+document.addEventListener('click',()=>{ document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')); });
+
+// ───────── estado ─────────
+let DADOS=null;             // {ano, gav:{ind:{cia:{mes:v}}}, poe:{nat:{cia:{mes:v}}}, met:{ind:{cia:v}}}
+let CIAS=[], CIASEL=new Set(), MESSEL=new Set();
+let VIEW='GAV', SEL=null;
+let MAP=null, LYR=null, GEO=null;
+const fmt = n => (Number(n)||0).toLocaleString('pt-BR');
+function ciaNum(c){ const m=(c||'').match(/(\d+)\s*CIA/i); return m?parseInt(m[1]):0; }
+function ciaCurta(c){ const n=ciaNum(c); return n?(n+'ª Cia'):(c||'—'); }
+function ciaNomeMapa(c){ const n=ciaNum(c); return n?(n+'ª Cia PM MAmb'):(c||'—'); }
+
+function curInds(){ return VIEW==='POE'?POE_IND:IND; }
+function dataView(){ return DADOS?(VIEW==='POE'?DADOS.poe:DADOS.gav):null; }
+function ativa(c){ return CIASEL.size===0 || CIASEL.has(c); }
+function ciasAtivas(){ return CIASEL.size===0 ? CIAS.slice() : CIAS.filter(c=>CIASEL.has(c)); }
+function mesesSel(){ return MESSEL.size ? [...MESSEL].sort((a,b)=>a-b) : [1,2,3,4,5,6,7,8,9,10,11,12]; }
+function valCM(code,cia,mes){ const d=dataView(); return (d&&d[code]&&d[code][cia]&&d[code][cia][mes])||0; }
+function valMesAtivas(code,mes){ return ciasAtivas().reduce((s,c)=>s+valCM(code,c,mes),0); }
+function somaInd(code){ return mesesSel().reduce((s,m)=>s+valMesAtivas(code,m),0); }
+function metaInd(code){
+  if(VIEW==='POE') return 0;                                  // POE: metas ainda não cadastradas
+  const m=(DADOS&&DADOS.met[code])||{};
+  if(CIASEL.size===0) return Number(m['BPM'])||0;             // todas → meta BPM pactuada
+  return ciasAtivas().reduce((s,c)=>s+(Number(m[c])||0),0);   // subconjunto → soma das Cias
+}
+function pctInd(code){ const meta=metaInd(code); return meta>0? somaInd(code)/meta : null; }
+function pctTxt(p){ return p==null?'—':(Math.round(p*100)+'%'); }
+function bandCls(p){
+  if(p==null) return '';
+  if(VIEW==='POE'){                                           // proximidade da meta
+    if(p<=0.70) return 'b-orange';
+    if(p<0.90)  return 'b-yellow';
+    if(p<1.10)  return 'b-green';
+    if(p<1.20)  return 'b-gold';
+    return 'b-red';
+  }
+  if(p>=0.90) return 'b-green';                                // quanto maior melhor
+  if(p>=0.70) return 'b-yellow';
+  return 'b-red';
+}
+function isEmptyPOE(){ const d=DADOS&&DADOS.poe; if(!d) return true; return !POE_IND.some(i=>d[i.c]); }
+
+// ───────── carregar ─────────
+async function carregar(){
+  const ano=parseInt(document.getElementById('f-ano').value);
+  document.getElementById('quadro').innerHTML='<div class="loading">Carregando…</div>';
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_quadro_mensal`,{method:'POST',headers:H,
+      body:JSON.stringify({p_token:sessao.token,p_ano:ano})});
+    const j=await r.json();
+    if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
+    const gav={}, poe={}, met={}; const cs=new Set();
+    (j.gav||[]).forEach(x=>{ if(!gav[x.indicador])gav[x.indicador]={}; if(!gav[x.indicador][x.cia])gav[x.indicador][x.cia]={}; gav[x.indicador][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
+    (j.poe||[]).forEach(x=>{ if(!poe[x.natureza])poe[x.natureza]={}; if(!poe[x.natureza][x.cia])poe[x.natureza][x.cia]={}; poe[x.natureza][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
+    (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
+    CIAS=[...cs].sort((a,b)=>ciaNum(a)-ciaNum(b));
+    if(!CIAS.length) CIAS=[1,2,3,4,5,6,7].map(n=>n+' CIA PM MAMB');
+    DADOS={ano,gav,poe,met};
+    if(!SEL) SEL=curInds()[0].c;
+    montarCiaChips(); montarMesChips(); render();
+  }catch(e){
+    document.getElementById('quadro').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode db/291 e db/293 e carregue os dados (enviar_supabase.py).</span></div>';
+  }
+}
+
+// ───────── render ─────────
+function render(){
+  document.getElementById('vb-title').textContent = VIEW==='GAV'
+    ? 'GAV — Indicadores do GDO · quanto maior, melhor'
+    : 'POE — Operações · quanto mais próximo da meta, melhor';
+  const bm=document.getElementById('btn-metas'); if(bm) bm.style.display=(EH_ADMIN&&VIEW==='GAV')?'':'none';
+  renderPeriodo();
+  renderQuadro();
+  renderLegenda();
+  const inds=curInds(); const si=inds.find(x=>x.c===SEL)||inds[0]; SEL=si.c;
+  document.getElementById('map-ind').textContent = si.c+' — '+si.q;
+  pintarMapa();
+  renderRanking();
+}
+function renderPeriodo(){
+  const ms=mesesSel(); const a=DADOS?DADOS.ano:new Date().getFullYear();
+  const m1=ms[0], m2=ms[ms.length-1]; const hoje=new Date();
+  const d1=`1º de ${MESEXT[m1-1]}`;
+  let d2;
+  if(a===hoje.getFullYear() && m2===(hoje.getMonth()+1)) d2=`${hoje.getDate()} de ${MESEXT[m2-1]}`;  // mês corrente → até hoje
+  else d2=`${new Date(a,m2,0).getDate()} de ${MESEXT[m2-1]}`;                                        // senão, último dia do mês
+  document.getElementById('periodo').textContent=`Período dos dados: ${d1} a ${d2} de ${a}`;
+}
+function renderQuadro(){
+  const inds=curInds(); const poe=(VIEW==='POE'); const meses=[1,2,3,4,5,6,7,8,9,10,11,12];
+  let h='<table class="quadro"><thead><tr>';
+  h+=`<th class="esq">${poe?'INDICADOR':'ABREVIATURAS'}</th>`;
+  if(poe) h+='<th>CÓD. NAT.</th>';
+  h+=`<th>${poe?'META ANUAL':'M. ANUAL'}</th><th>${poe?'% META ANUAL':'% ANUAL'}</th>`;
+  meses.forEach(m=> h+=`<th class="${MESSEL.has(m)?'mhot':''}">${MES[m-1].toUpperCase()}</th>`);
+  h+=`<th>SOMA</th><th>${poe?'META ACUM.':'M. ACUM.'}</th><th>REST. ACUM.</th><th>${poe?'% META ACUM.':'% ACUM.'}</th>`;
+  h+='</tr></thead><tbody>';
+  inds.forEach(i=>{
+    const meta=metaInd(i.c), soma=somaInd(i.c), p=meta>0?soma/meta:null, cls=bandCls(p);
+    const resto=meta>0?Math.max(0,meta-soma):0;
+    const pcell=p==null?'<span class="muted">—</span>':`<span class="${cls}">${pctTxt(p)}</span>`;
+    h+=`<tr data-c="${i.c}" class="grp-${i.grp||'neu'} ${SEL===i.c?'sel':''}">`;
+    h+=`<td class="esq"><span class="lbl" title="${i.n||i.q}">${i.q}</span></td>`;
+    if(poe) h+=`<td>${i.c}</td>`;
+    h+=`<td>${meta>0?fmt(meta):'—'}</td><td>${pcell}</td>`;
+    meses.forEach(m=>{ const v=valMesAtivas(i.c,m); h+=`<td class="${MESSEL.has(m)?'mhot':''}">${fmt(v)}</td>`; });
+    h+=`<td><b>${fmt(soma)}</b></td><td>${meta>0?fmt(meta):'—'}</td><td>${meta>0?fmt(resto):'—'}</td><td>${pcell}</td>`;
+    h+='</tr>';
+  });
+  h+='</tbody><tfoot><tr>';
+  const colspan=poe?2:1;
+  const metaT=inds.reduce((s,i)=>s+(metaInd(i.c)||0),0);
+  const somaT=inds.reduce((s,i)=>s+somaInd(i.c),0);
+  const pT=metaT>0?somaT/metaT:null;
+  h+=`<td class="esq" colspan="${colspan}">TOTAL</td><td>${metaT>0?fmt(metaT):'—'}</td><td>${pT==null?'—':pctTxt(pT)}</td>`;
+  meses.forEach(m=>{ const v=inds.reduce((s,i)=>s+valMesAtivas(i.c,m),0); h+=`<td class="${MESSEL.has(m)?'mhot':''}">${fmt(v)}</td>`; });
+  h+=`<td>${fmt(somaT)}</td><td>${metaT>0?fmt(metaT):'—'}</td><td>${metaT>0?fmt(Math.max(0,metaT-somaT)):'—'}</td><td>${pT==null?'—':pctTxt(pT)}</td>`;
+  h+='</tr></tfoot></table>';
+  const wrap=document.getElementById('quadro'); wrap.innerHTML=h;
+  if(poe && isEmptyPOE()) wrap.insertAdjacentHTML('afterbegin','<div class="muted" style="padding:9px 6px;color:#e9b949;background:rgba(233,185,73,.08);border-radius:7px;margin-bottom:8px;">⏳ Dados do POE ainda não extraídos do BISP — o robô precisa trazer as naturezas de operação (antidrogas, desmate, zona rural…). Estrutura pronta; os valores aparecem na próxima extração.</div>');
+  wrap.querySelectorAll('table.quadro tbody tr').forEach(tr=>tr.addEventListener('click',()=>{ SEL=tr.dataset.c; render(); }));
+}
+function renderLegenda(){
+  const el=document.getElementById('legenda-bands');
+  if(VIEW==='POE'){
+    el.innerHTML='<b style="color:var(--text-white)">Proximidade da meta:</b>'
+     +'<span class="lgb"><i style="background:#e08a1e"></i>≤70% abaixo</span>'
+     +'<span class="lgb"><i style="background:#e9d534"></i>70–90% próx. inferior</span>'
+     +'<span class="lgb"><i style="background:#2ea043"></i>90–110% dentro da meta</span>'
+     +'<span class="lgb"><i style="background:#c8a93a"></i>110–120% próx. superior</span>'
+     +'<span class="lgb"><i style="background:#c0392b"></i>≥120% acima</span>';
+  } else {
+    el.innerHTML='<b style="color:var(--text-white)">Quanto maior, melhor:</b>'
+     +'<span class="lgb"><i style="background:#2ea043"></i>≥90% da meta</span>'
+     +'<span class="lgb"><i style="background:#e9d534"></i>70–90%</span>'
+     +'<span class="lgb"><i style="background:#c0392b"></i>&lt;70%</span>'
+     +'<span class="lgb" style="margin-left:16px"><i style="background:#b9a26a"></i>POG</span>'
+     +'<span class="lgb"><i style="background:#3fa85f"></i>Meio Ambiente</span>';
+  }
+}
+function renderRanking(){
+  const el=document.getElementById('ranking'); if(!el) return;
+  const inds=curInds(); const si=inds.find(x=>x.c===SEL)||inds[0];
+  const ri=document.getElementById('rank-ind'); if(ri) ri.textContent = si.c+' — '+si.q;
+  const arr=CIAS.map(c=>{ const v=mesesSel().reduce((s,m)=>s+valCM(SEL,c,m),0); const meta=metaDaCia(SEL,c); return {c,v,meta,p:meta>0?v/meta:null}; });
+  arr.sort((a,b)=> b.v-a.v || ciaNum(a.c)-ciaNum(b.c));
+  let h='<table class="rank">';
+  arr.forEach((r,i)=>{ const ar=ciaArtic(r.c); const sede=ciaSede(r.c);
+    h+=`<tr class="${ativa(r.c)?'':'off'}" data-cia="${r.c}">`
+     +`<td class="pos">${i+1}º</td>`
+     +`<td><span class="nm"><i class="dot" style="background:${corCia(r.c)}"></i>${ciaCurta(r.c)}</span>`
+     +`<span class="sub">${sede?sede+' · ':''}${ar?(ar.pel+' Pel · '+ar.gp+' GP · '+ar.mun+' mun.'):''}</span></td>`
+     +`<td class="val">${fmt(r.v)}</td>`
+     +`<td class="pc">${r.p==null?'<span class="muted">—</span>':`<span class="${bandCls(r.p)}">${pctTxt(r.p)}</span>`}</td></tr>`;
+  });
+  h+='</table><div class="muted" style="margin-top:9px">Clique numa Cia p/ ver só ela. Ranking pelo indicador selecionado (SOMA do período). <b>Por Pelotão e por Grupamento</b>: em breve — depende da normalização da fração dos REDS.</div>';
+  el.innerHTML=h;
+  el.querySelectorAll('tr[data-cia]').forEach(tr=>tr.addEventListener('click',()=>isolarCia(tr.dataset.cia)));
+}
+
+// ───────── filtros (chips) ─────────
+function montarCiaChips(){
+  const el=document.getElementById('cia-chips'); if(!el) return;
+  el.innerHTML=`<button class="chip ${CIASEL.size===0?'on':''}" data-all="1">Todas</button>`+
+    CIAS.map(c=>`<button class="chip ${CIASEL.has(c)?'on':''}" data-cia="${c}" title="${ciaNomeMapa(c)}">${ciaNum(c)}ª Cia</button>`).join('');
+  el.querySelector('[data-all]').addEventListener('click',()=>{ CIASEL.clear(); montarCiaChips(); render(); });
+  el.querySelectorAll('[data-cia]').forEach(b=>b.addEventListener('click',()=>{
+    const c=b.dataset.cia;
+    if(CIASEL.has(c)) CIASEL.delete(c); else CIASEL.add(c);
+    if(CIASEL.size===CIAS.length) CIASEL.clear();
+    montarCiaChips(); render();
+  }));
+}
+function montarMesChips(){
+  const el=document.getElementById('mes-chips'); if(!el) return;
+  el.innerHTML=`<button class="chip ${MESSEL.size===0?'on':''}" data-mall="1">Todos</button>`+
+    MES.map((m,k)=>`<button class="chip ${MESSEL.has(k+1)?'on':''}" data-mes="${k+1}">${m.toUpperCase()}</button>`).join('');
+  el.querySelector('[data-mall]').addEventListener('click',()=>{ MESSEL.clear(); montarMesChips(); render(); });
+  el.querySelectorAll('[data-mes]').forEach(b=>b.addEventListener('click',()=>{
+    const m=parseInt(b.dataset.mes);
+    if(MESSEL.has(m)) MESSEL.delete(m); else MESSEL.add(m);
+    if(MESSEL.size===12) MESSEL.clear();
+    montarMesChips(); render();
+  }));
+}
+// toggle de visão GAV | POE
+document.querySelectorAll('.viewbar .vb').forEach(b=>b.addEventListener('click',()=>{
+  VIEW=b.dataset.view;
+  document.querySelectorAll('.viewbar .vb').forEach(x=>x.classList.toggle('active',x===b));
+  SEL=curInds()[0].c;
+  render();
+}));
+
+// ───────── mapa (cor categórica por Cia) ─────────
+const CIA_COR={1:'#4e79a7',2:'#59a14f',3:'#e15759',4:'#f28e2b',5:'#b07aa1',6:'#76b7b2',7:'#edc948'};
+// cidade-sede de cada Cia (3ª confirmada; demais a confirmar com o user)
+const CIA_SEDE={1:'',2:'',3:'Governador Valadares',4:'',5:'',6:'',7:''};
+// articulação (Articulacao_BPMamb.xlsx): nº de Pelotões, Grupamentos e Municípios por Cia
+const CIA_ARTIC={1:{pel:7,gp:20,mun:103},2:{pel:5,gp:22,mun:129},3:{pel:5,gp:34,mun:215},4:{pel:3,gp:17,mun:147},5:{pel:4,gp:20,mun:171},6:{pel:3,gp:13,mun:48},7:{pel:3,gp:12,mun:40}};
+function corCia(c){ return CIA_COR[ciaNum(c)]||'#8a8a8a'; }
+function ciaSede(c){ return CIA_SEDE[ciaNum(c)]||''; }
+function ciaArtic(c){ return CIA_ARTIC[ciaNum(c)]||null; }
+function valorCia(c){ return mesesSel().reduce((s,m)=>s+valCM(SEL,c,m),0); }
+function isolarCia(c){
+  if(CIASEL.size===1 && CIASEL.has(c)) CIASEL.clear();
+  else CIASEL=new Set([c]);
+  if(CIASEL.size===CIAS.length) CIASEL.clear();
+  montarCiaChips(); render();
+}
+function montarLegendaCias(){
+  const el=document.getElementById('map-legend'); if(!el||!GEO) return;
+  const fs=[...GEO.features].sort((a,b)=>(a.properties.cia_num||99)-(b.properties.cia_num||99));
+  el.innerHTML = fs.map(f=>`<span class="cia-chip" title="${f.properties.cia_nome||ciaNomeMapa(f.properties.cia)}"><i style="background:${corCia(f.properties.cia)}"></i>${f.properties.cia_num}ª Cia</span>`).join('')
+    + '<span class="leg-hint">clique numa Cia p/ ver só ela</span>';
+}
+function initMapa(){
+  MAP=L.map('mapa',{zoomControl:true,attributionControl:false,scrollWheelZoom:false}).setView([-19.0,-44.0],6);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}).addTo(MAP);
+  fetch('assets/cias_mamb.geojson').then(r=>r.json()).then(gj=>{ GEO=gj; desenhaMapa(); if(DADOS) pintarMapa(); })
+    .catch(()=>{ document.getElementById('mapa').innerHTML='<div class="empty" style="padding:30px">Mapa indisponível (assets/cias_mamb.geojson).</div>'; });
+}
+function desenhaMapa(){
+  if(LYR){ MAP.removeLayer(LYR); }
+  LYR=L.geoJSON(GEO,{
+    style:f=>({color:'#0c110e',weight:1.4,fillColor:corCia(f.properties.cia),fillOpacity:.78}),
+    onEachFeature:(f,ly)=>{
+      const c=f.properties.cia;
+      ly.on('click',()=>isolarCia(c));
+      ly.on('mouseover',()=>ly.setStyle({weight:3,color:'#fff'}));
+      ly.on('mouseout',()=>pintarMapa());
+      const sede0=ciaSede(c);
+      ly.bindTooltip(`<b>${ciaNomeMapa(c)}</b>${sede0?`<br><span class="cl-sede">${sede0}</span>`:''}`,{permanent:true,direction:'center',className:'cia-label',opacity:1});
+    }
+  }).addTo(MAP);
+  montarLegendaCias();
+  try{ MAP.fitBounds(LYR.getBounds(),{padding:[12,12]}); }catch(e){}
+}
+function pintarMapa(){
+  if(!LYR) return;
+  LYR.eachLayer(ly=>{
+    const c=ly.feature.properties.cia; const on=ativa(c);
+    ly.setStyle({fillColor:corCia(c),fillOpacity:on?.84:.1,color:on?'#0c110e':'#2a2a2a',weight:on?1.6:1,dashArray:on?null:'2,3'});
+    const sede=ciaSede(c);
+    let html=`<b>${ciaNomeMapa(c)}</b>`;
+    if(sede) html+=`<br><span class="cl-sede">${sede}</span>`;
+    if(DADOS){ const v=valorCia(c); const meta=metaDaCia(SEL,c); const p=meta>0?Math.round(v/meta*100)+'%':'—';
+      html+=`<br><span class="cl-v">${SEL}: ${fmt(v)}${meta>0?` · ${p}`:''}</span>`; }
+    if(ly.setTooltipContent) ly.setTooltipContent(html);
+    const t=ly.getTooltip&&ly.getTooltip(); if(t&&t._container) t._container.style.opacity = on?1:.35;
+  });
+}
+function metaDaCia(code,cia){ if(VIEW==='POE') return 0; return (DADOS&&DADOS.met[code]&&DADOS.met[code][cia])||0; }
+
+// ───────── Excel ─────────
+document.getElementById('btn-excel').addEventListener('click',()=>{
+  if(!DADOS) return; const inds=curInds(); const poe=(VIEW==='POE');
+  const head=[poe?'Indicador':'Abreviatura']; if(poe) head.push('Cód. Nat.');
+  head.push('Meta anual','% ','', ...MES.map(m=>m.toUpperCase()),'Soma','Resto');
+  head.splice(3,1); // remove placeholder vazio
+  const aoa=[head];
+  inds.forEach(i=>{ const meta=metaInd(i.c),soma=somaInd(i.c),p=meta>0?Math.round(soma/meta*100)+'%':'';
+    const row=[i.q]; if(poe) row.push(i.c);
+    row.push(meta||'',p); for(let m=1;m<=12;m++) row.push(valMesAtivas(i.c,m));
+    row.push(soma, meta>0?Math.max(0,meta-soma):''); aoa.push(row); });
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),VIEW+' '+DADOS.ano);
+  XLSX.writeFile(wb,`GDO_${VIEW}_${DADOS.ano}.xlsx`);
+});
+
+// ───────── PowerPoint ─────────
+document.getElementById('btn-ppt').addEventListener('click',async function(){
+  if(!DADOS){ return; } if(typeof PptxGenJS==='undefined'){ alert('Biblioteca de PowerPoint não carregou. Recarregue a página.'); return; }
+  const btn=this, txt=btn.textContent; btn.disabled=true; btn.textContent='Gerando…';
+  try{
+    const VERDE='16412E', CREME='F3EFE6', ESC='1A1A1A', CINZA='6B6B6B';
+    const pptx=new PptxGenJS(); pptx.defineLayout({name:'W',width:13.33,height:7.5}); pptx.layout='W';
+    const s=pptx.addSlide(); s.background={color:CREME};
+    s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:0.28,h:7.5,fill:{color:VERDE}});
+    s.addText(`QUADRO ${VIEW} — DESEMPENHO OPERACIONAL ${DADOS.ano}`,{x:0.6,y:0.25,w:12.1,h:0.7,align:'center',bold:true,fontSize:20,color:VERDE,fontFace:'Arial'});
+    const inds=curInds(); const poe=(VIEW==='POE');
+    const head=[poe?'INDICADOR':'ABREVIATURAS',...(poe?['CÓD']:[]),'META','%',...MES.map(m=>m.toUpperCase()),'SOMA'];
+    const rows=[head.map(t=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:VERDE},align:'center',fontSize:7}}))];
+    inds.forEach((i,ri)=>{ const meta=metaInd(i.c),soma=somaInd(i.c),p=meta>0?Math.round(soma/meta*100)+'%':'—';
+      const cells=[{text:i.q,options:{align:'left',bold:true}}]; if(poe) cells.push({text:i.c,options:{align:'center'}});
+      cells.push({text:meta>0?fmt(meta):'—',options:{align:'center'}},{text:p,options:{align:'center'}});
+      for(let m=1;m<=12;m++) cells.push({text:fmt(valMesAtivas(i.c,m)),options:{align:'center'}});
+      cells.push({text:fmt(soma),options:{align:'center',bold:true}});
+      rows.push(cells.map(c=>({text:c.text,options:{...c.options,fontSize:7,color:ESC,fill:{color:ri%2?'FFFFFF':'ECE8DE'}}}))); });
+    s.addTable(rows,{x:0.5,y:1.15,w:12.3,border:{type:'solid',color:'D8D2C4',pt:0.5},valign:'middle',rowH:0.33});
+    const hoje=new Date().toLocaleDateString('pt-BR');
+    s.addText(`Fonte: BISP / BPM MAmb — extração em ${hoje}  ·  Gestão de Desempenho Operacional`,{x:0.6,y:7.05,w:12.1,h:0.3,fontSize:9,color:CINZA});
+    await pptx.writeFile({fileName:`GDO_${VIEW}_${DADOS.ano}.pptx`});
+  }catch(e){ alert('Erro ao gerar PowerPoint: '+(e.message||e)); }
+  finally{ btn.disabled=false; btn.textContent=txt; }
+});
+
+// ───────── Editor de metas (admin · só GAV) ─────────
+const modal=document.getElementById('metas-modal');
+document.getElementById('btn-metas').addEventListener('click',()=>{
+  if(!DADOS) return;
+  document.getElementById('metas-ano').textContent=DADOS.ano;
+  let h='<table class="metas"><thead><tr><th class="esq">Cia</th>'+IND.map(i=>`<th title="${i.n}">${i.c}</th>`).join('')+'</tr></thead><tbody>';
+  h+=`<tr style="background:rgba(155,138,92,.08)"><td class="esq" style="font-weight:800;color:var(--gold)">BPM MAmb</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})['BPM']||''; return `<td><input type="number" min="0" data-c="BPM" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>';
+  CIAS.forEach(c=>{ h+=`<tr><td class="esq">${ciaCurta(c)}</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})[c]||''; return `<td><input type="number" min="0" data-c="${c}" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>'; });
+  h+='</tbody></table>';
+  document.getElementById('metas-grid').innerHTML=h;
+  modal.classList.add('open');
+});
+document.getElementById('metas-cancel').addEventListener('click',()=>modal.classList.remove('open'));
+modal.addEventListener('click',e=>{ if(e.target===modal) modal.classList.remove('open'); });
+document.getElementById('metas-save').addEventListener('click',async function(){
+  const btn=this; btn.disabled=true; btn.textContent='Salvando…';
+  const inputs=[...document.querySelectorAll('#metas-grid input')]; let n=0;
+  try{
+    for(const el of inputs){
+      const novo=el.value===''?null:Number(el.value);
+      const cia=el.dataset.c, ind=el.dataset.i;
+      const atual=(DADOS.met[ind]||{})[cia];
+      if(novo===null && (atual===undefined)) continue;
+      if(novo!==null && Number(atual||0)===novo) continue;
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_meta_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_indicador:ind,p_cia:cia,p_ano:DADOS.ano,p_valor:novo||0})});
+      if(!r.ok) throw new Error('HTTP '+r.status); n++;
+    }
+    btn.textContent='Salvo ✓'; setTimeout(()=>{ modal.classList.remove('open'); carregar(); },500);
+  }catch(e){ alert('Erro ao salvar metas: '+(e.message||e)); btn.textContent='Salvar metas'; }
+  finally{ btn.disabled=false; }
+});
+
+// ───────── init ─────────
+(function(){
+  const sel=document.getElementById('f-ano'); const y=new Date().getFullYear();
+  for(let a=y; a>=y-2; a--){ const o=document.createElement('option'); o.value=a; o.textContent=a; sel.appendChild(o); }
+  sel.value=y; sel.addEventListener('change',carregar);
+  initMapa();
+  carregar();
+})();
+</script>
+</body>
+</html>
