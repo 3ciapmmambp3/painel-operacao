@@ -104,6 +104,21 @@
     table.rank .dot{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:6px;vertical-align:middle;}
     table.rank .val{text-align:right;font-weight:800;}
     table.rank .pc{text-align:right;width:70px;}
+    /* ranking: lista + gráfico lado a lado */
+    .rank-wrap{display:flex;gap:20px;align-items:flex-start;}
+    .rank-list{flex:1 1 56%;min-width:0;}
+    .rank-chart{flex:1 1 44%;min-width:0;padding-top:2px;}
+    .rank-chart .cap{font-size:10px;color:var(--text-hint);margin-bottom:10px;letter-spacing:.2px;}
+    .rbar-row{display:flex;align-items:center;gap:9px;margin:0 0 9px;cursor:pointer;}
+    .rbar-row.off{opacity:.4;}
+    .rbar-lab{width:30px;flex:none;font-size:11px;font-weight:800;color:var(--text-white);text-align:right;}
+    .rbar-track{position:relative;flex:1 1 auto;height:18px;background:var(--bg-dark);border-radius:5px;}
+    .rbar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:5px;min-width:3px;}
+    .rbar-meta{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--gold);box-shadow:0 0 0 1px var(--card);}
+    .rbar-val{flex:none;width:50px;font-size:11px;font-weight:800;color:var(--text-white);text-align:right;}
+    .rbar-leg{font-size:10px;color:var(--text-hint);margin-top:4px;}
+    .rbar-leg i{display:inline-block;width:10px;height:2px;background:var(--gold);vertical-align:middle;margin:0 4px 0 2px;}
+    @media(max-width:860px){.rank-wrap{flex-direction:column;}.rank-chart{width:100%;}}
     .map-legend .cia-chip{display:inline-flex;align-items:center;gap:5px;}
     .map-legend .cia-chip i{width:11px;height:11px;border-radius:3px;display:inline-block;flex-shrink:0;}
     .map-legend .leg-hint{margin-left:auto;color:var(--text-hint);}
@@ -390,18 +405,33 @@ function renderRanking(){
   const ri=document.getElementById('rank-ind'); if(ri) ri.textContent = si.c+' — '+si.q;
   const arr=CIAS.map(c=>{ const v=mesesSel().reduce((s,m)=>s+valCM(SEL,c,m),0); const meta=metaDaCia(SEL,c); return {c,v,meta,p:meta>0?v/meta:null}; });
   arr.sort((a,b)=> b.v-a.v || ciaNum(a.c)-ciaNum(b.c));
-  let h='<table class="rank">';
+  // ── lista (esquerda) ──
+  let tbl='<table class="rank">';
   arr.forEach((r,i)=>{ const ar=ciaArtic(r.c); const sede=ciaSede(r.c);
-    h+=`<tr class="${ativa(r.c)?'':'off'}" data-cia="${r.c}">`
+    tbl+=`<tr class="${ativa(r.c)?'':'off'}" data-cia="${r.c}">`
      +`<td class="pos">${i+1}º</td>`
      +`<td><span class="nm"><i class="dot" style="background:${corCia(r.c)}"></i>${ciaCurta(r.c)}</span>`
      +`<span class="sub">${sede?sede+' · ':''}${ar?(ar.pel+' Pel · '+ar.gp+' GP · '+ar.mun+' mun.'):''}</span></td>`
      +`<td class="val">${fmt(r.v)}</td>`
      +`<td class="pc">${r.p==null?'<span class="muted">—</span>':`<span class="${bandCls(r.p)}">${pctTxt(r.p)}</span>`}</td></tr>`;
   });
-  h+='</table><div class="muted" style="margin-top:9px">Clique numa Cia p/ ver só ela. Ranking pelo indicador selecionado (SOMA do período). <b>Por Pelotão e por Grupamento</b>: em breve — depende da normalização da fração dos REDS.</div>';
-  el.innerHTML=h;
-  el.querySelectorAll('tr[data-cia]').forEach(tr=>tr.addEventListener('click',()=>isolarCia(tr.dataset.cia)));
+  tbl+='</table>';
+  // ── gráfico de barras (direita): produção por Cia + traço na meta ──
+  const maxS=Math.max(1,...arr.map(r=>Math.max(r.v,r.meta||0)));
+  let chart=`<div class="cap">Produção por Cia no período · <span style="color:var(--text-white)">${si.c}</span></div>`;
+  arr.forEach(r=>{
+    const wv=Math.max(2, r.v/maxS*100), wm=(r.meta>0)?(r.meta/maxS*100):null;
+    const tip=`${ciaCurta(r.c)} · ${fmt(r.v)}`+(r.p!=null?` · ${pctTxt(r.p)} da meta`:'')+(r.meta>0?` · meta ${fmt(Math.round(r.meta))}`:'');
+    chart+=`<div class="rbar-row ${ativa(r.c)?'':'off'}" data-cia="${r.c}" title="${tip}">`
+         +`<span class="rbar-lab">${ciaNum(r.c)}ª</span>`
+         +`<span class="rbar-track"><span class="rbar-fill" style="width:${wv}%;background:${corCia(r.c)}"></span>`
+         +(wm!=null?`<span class="rbar-meta" style="left:${wm}%"></span>`:'')
+         +`</span><span class="rbar-val">${fmt(r.v)}</span></div>`;
+  });
+  chart+=`<div class="rbar-leg"><i></i>traço = meta da Cia</div>`;
+  const foot='<div class="muted" style="margin-top:12px">Clique numa Cia (lista ou barra) p/ ver só ela. Ranking pelo indicador selecionado (SOMA do período). <b>Por Pelotão e por Grupamento</b>: em breve — depende da normalização da fração dos REDS.</div>';
+  el.innerHTML=`<div class="rank-wrap"><div class="rank-list">${tbl}</div><div class="rank-chart">${chart}</div></div>${foot}`;
+  el.querySelectorAll('[data-cia]').forEach(x=>x.addEventListener('click',()=>isolarCia(x.dataset.cia)));
 }
 
 // ───────── filtros (chips) ─────────
