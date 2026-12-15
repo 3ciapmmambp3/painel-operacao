@@ -33,7 +33,7 @@
       const s = new URLSearchParams(location.search).get('secao');
       if (/^p[1-5]$/.test(s||'')) return s;
     }
-    if (p === 'hub-go.html') return 'go';
+    if (p === 'hub-go.html' || p === 'gdo.html') return 'go';
     // analise-criminal.html é "dual-home": Inteligência pertence à P2, o
     // resto (Ocorrências, Mapa, Auditorias…) à P3. O parâmetro ?sub decide.
     if (p === 'analise-criminal.html'){
@@ -125,6 +125,7 @@
       {ic:'📊', t:'GAIA · Fiscalização (dashboard)', h:'gaia-fiscalizacao.html'},
     ],
     go: [
+      {ic:'📊', t:'Desempenho Operacional (GDO)', h:'gdo.html'},
       {ic:'🎯', t:'Supervisão e Controle', h:'supervisao-controle.html'},
       {ic:'📈', t:'Levantamento de Demandas', h:'levantamento-demandas.html'},
       {ic:'📣', t:'Chamada de Instrução', h:'chamada-instrucao.html'},

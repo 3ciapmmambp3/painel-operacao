@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<script>
+(function(){ var s; try{ s=localStorage.getItem('poe_theme'); }catch(e){} document.documentElement.setAttribute('data-theme', s||'dark'); })();
+</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desempenho Operacional (GDO/CPE) — BPM MAmb</title>
+  <link rel="stylesheet" href="styles/global.css">
+  <script src="auth.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="pwa.js" defer></script>
+  <style>
+    body{display:flex;flex-direction:column;min-height:100vh;}
+    .topnav{display:flex;align-items:center;gap:2px;background:var(--bg-dark);border-bottom:1px solid var(--border);padding:0 16px;position:relative;z-index:100;flex-wrap:wrap;}
+    .topnav-link{display:flex;align-items:center;gap:5px;padding:11px 9px;color:var(--text-muted);font-size:11px;font-weight:700;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;text-decoration:none;}
+    .topnav-link:hover{color:var(--text-white);}
+    .topnav-link.active{color:var(--gold);border-bottom-color:var(--gold);}
+    .topnav-dropdown{display:none;position:absolute;top:100%;left:0;background:var(--bg-card);border:1px solid var(--border);border-radius:0 0 8px 8px;min-width:190px;box-shadow:0 12px 24px rgba(0,0,0,.4);padding:6px;}
+    .topnav-dropdown.open{display:block;}
+    .topnav-dropdown a{display:block;padding:9px 12px;color:var(--text-white);font-size:12.5px;border-radius:6px;text-decoration:none;}
+    .topnav-dropdown a:hover{background:var(--bg-hover);color:var(--gold);}
+
+    .wrap{width:100%;max-width:1240px;margin:0 auto;padding:20px 20px 46px;flex:1;}
+    .gdo-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+    .gdo-top h2{font-size:17px;color:var(--text-white);margin:0;}
+    .gdo-top .sub{font-size:12px;color:var(--text-muted);margin-top:3px;}
+    .gdo-ctrls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;}
+    .fg{display:flex;flex-direction:column;gap:4px;}
+    .fg label{font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:700;}
+    .fg select{background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:12px;}
+
+    /* KPI tiles */
+    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
+    @media(max-width:980px){ .tiles{grid-template-columns:repeat(2,1fr);} }
+    @media(max-width:560px){ .tiles{grid-template-columns:1fr;} }
+    .tile{background:var(--bg-card);border:1px solid var(--border);border-top:3px solid var(--gold);border-radius:10px;padding:14px 16px;cursor:pointer;transition:border-color .15s,transform .15s;}
+    .tile:hover{transform:translateY(-2px);border-color:var(--gold);}
+    .tile.sel{box-shadow:0 0 0 2px var(--gold) inset;}
+    .tile .code{font-size:12px;font-weight:800;color:var(--gold);letter-spacing:.5px;}
+    .tile .name{font-size:11px;color:var(--text-muted);line-height:1.35;margin-top:2px;min-height:30px;}
+    .tile .val{font-size:30px;font-weight:800;color:var(--text-white);line-height:1;margin-top:8px;}
+    .tile .meta{font-size:11px;margin-top:6px;color:var(--text-hint);}
+    .tile .chip{display:inline-block;font-size:10px;font-weight:700;padding:1px 8px;border-radius:20px;margin-left:6px;}
+    .chip.ok{color:var(--success);background:var(--success-bg);}
+    .chip.warn{color:#ffb300;background:rgba(255,179,0,.14);}
+    .chip.bad{color:var(--danger);background:rgba(239,83,80,.14);}
+
+    .sec{font-size:13px;font-weight:800;color:var(--gold);margin:6px 2px 12px;display:flex;align-items:center;gap:8px;}
+    .card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:20px;}
+    .tblwrap{overflow-x:auto;}
+    table.mx{width:100%;border-collapse:collapse;font-size:12.5px;min-width:760px;}
+    table.mx th{color:var(--text-muted);text-transform:uppercase;font-size:10.5px;font-weight:700;padding:8px 9px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap;}
+    table.mx th.esq,table.mx td.esq{text-align:left;}
+    table.mx td{padding:8px 9px;text-align:center;border-bottom:1px solid var(--border);color:var(--text-white);}
+    table.mx tbody tr:hover{background:var(--bg-hover);}
+    table.mx tfoot td{font-weight:800;border-top:2px solid var(--gold);}
+    table.mx th.colsel,table.mx td.colsel{background:rgba(155,138,92,.10);}
+    .cia-n{font-weight:700;}
+    .vmeta{font-size:9.5px;color:var(--text-hint);display:block;}
+    .v-ok{color:var(--success);} .v-warn{color:#ffb300;} .v-bad{color:var(--danger);}
+
+    .loading,.empty{color:var(--text-muted);text-align:center;padding:46px 0;font-size:13px;}
+    .btn-row{display:flex;gap:8px;}
+    /* editor de metas */
+    #metas-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:500;padding:16px;}
+    #metas-modal.open{display:flex;}
+    .modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;max-width:900px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px;}
+    .modal-box h3{color:var(--gold);font-size:15px;margin:0 0 12px;}
+    table.metas{width:100%;border-collapse:collapse;font-size:12px;}
+    table.metas th,table.metas td{padding:5px 7px;border-bottom:1px solid var(--border);text-align:center;}
+    table.metas th.esq,table.metas td.esq{text-align:left;color:var(--text-muted);}
+    table.metas input{width:72px;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:5px;padding:4px 6px;text-align:center;font-size:12px;}
+    .muted{color:var(--text-muted);font-size:11.5px;}
+  </style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="header-shields"><img src="assets/escudo-cpe.png" alt="CPE" onerror="this.style.display='none'"><img src="assets/escudo-pmmg.png" alt="PMMG" onerror="this.style.display='none'"><img src="assets/brasao-bpmmamb.png" alt="BPM MAMB" onerror="this.style.display='none'"></div><div class="header-div"></div>
+    <div class="header-title"><div class="header-kicker">CPE · BPM MAmb</div>
+      <h1>DESEMPENHO OPERACIONAL — GDO</h1>
+      <p>Indicadores CPE · 7 Cias do BPM MAmb</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <div id="user-info" style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer;padding:5px 10px;border:1px solid var(--border);border-radius:5px;" onclick="window.location.href='perfil.html'" title="Meu Perfil">
+      <span id="user-avatar" style="width:22px;height:22px;border-radius:50%;background:var(--gold);color:#1a1000;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">?</span>
+      <span id="user-nome">—</span>
+      <span id="user-badge" style="font-size:10px;padding:1px 6px;border-radius:3px;font-weight:700;"></span>
+    </div>
+    <button class="btn-outline" onclick="localStorage.removeItem('poe_sessao_v2');sessionStorage.removeItem('poe_sessao_v2');localStorage.removeItem('poe_sessao');window.location.href='index.html'">Sair</button>
+  </div>
+</header>
+
+<script src="topnav.js" data-ativo="go"></script>
+
+<div class="wrap">
+  <div class="gdo-top">
+    <div>
+      <h2>Dashboard de Desempenho Operacional</h2>
+      <div class="sub">8 indicadores do Caderno Metodológico CPE · comparativo entre as Cias · <span style="color:var(--text-hint)">quanto maior, melhor</span></div>
+    </div>
+    <div class="gdo-ctrls">
+      <div class="fg"><label>Ano</label><select id="f-ano"></select></div>
+      <div class="btn-row">
+        <button class="btn-outline" id="btn-excel">⬇ Excel</button>
+        <button class="btn-outline" id="btn-metas" style="display:none;">🎯 Metas</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tiles" class="tiles"></div>
+
+  <div class="sec">📊 Comparativo por Cia</div>
+  <div class="card">
+    <div id="matriz" class="tblwrap"><div class="loading">Carregando indicadores…</div></div>
+    <div class="muted" style="margin-top:10px;">Células coloridas comparam com a meta cadastrada (verde ≥ meta · amarelo ≥ 80% · vermelho &lt; 80%). Sem meta cadastrada, mostra só o valor.</div>
+  </div>
+</div>
+
+<div id="metas-modal"><div class="modal-box">
+  <h3>Metas por indicador × Cia — <span id="metas-ano"></span></h3>
+  <div class="muted" style="margin-bottom:10px;">Edite e salve. Afeta o cálculo de atingimento no dashboard. (Somente Admin Geral.)</div>
+  <div id="metas-grid"></div>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
+    <button class="btn-outline" id="metas-cancel">Fechar</button>
+    <button class="btn-gold" id="metas-save">Salvar metas</button>
+  </div>
+</div></div>
+
+<script>
+const IND = [
+  {c:'MP',   n:'Prisão por Mandado de Prisão',          u:'prisões'},
+  {c:'TD',   n:'Tráfico com autor preso',               u:'REDS'},
+  {c:'VRAP', n:'Veíc. recuperado/adulterado c/ preso',  u:'veículos'},
+  {c:'IPR',  n:'Indicador de Policiamento Rural',       u:'RATs'},
+  {c:'PAC',  n:'Prisão de autor de crime ambiental',    u:'prisões'},
+  {c:'VCA',  n:'Veíc. apreendido em crime ambiental',   u:'veículos'},
+  {c:'OAA',  n:'Ocorrências c/ apreensão de animais',   u:'REDS'},
+  {c:'CAM',  n:'Apreensão de materiais ambientais',     u:'REDS'},
+];
+const H = {'apikey':SB_AUTH_KEY,'Authorization':'Bearer '+SB_AUTH_KEY,'Content-Type':'application/json'};
+
+const sessao = (function(){
+  const raw = sessionStorage.getItem('poe_sessao_v2');
+  if(!raw){ location.href='index.html'; return null; }
+  try{ const s=JSON.parse(raw); if(!s||!s.id){ location.href='index.html'; return null; } return s; }
+  catch(e){ location.href='index.html'; return null; }
+})();
+let EH_ADMIN=false;
+if(sessao){
+  document.getElementById('user-nome').textContent = sessao.nome||sessao.matricula;
+  document.getElementById('user-avatar').textContent = (sessao.nome||'U').split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+  const nivel=sessao.nivel_acesso;
+  const mb={admin_geral:['ADMIN GERAL','rgba(155,138,92,.2)','var(--gold)','var(--gold-border)'],admin:['ADMIN','rgba(155,138,92,.2)','var(--gold)','var(--gold-border)'],admin_pelotao:['ADMIN PELOTÃO','rgba(255,152,0,.15)','#ffa726','rgba(255,152,0,.4)'],admin_gp:['ADMIN GP','rgba(255,152,0,.15)','#ffa726','rgba(255,152,0,.4)']};
+  const info=mb[nivel]||['OPERACIONAL','rgba(66,165,245,.15)','var(--info)','rgba(66,165,245,.3)'];
+  const b=document.getElementById('user-badge'); b.textContent=info[0];
+  b.style.cssText=`font-size:10px;padding:1px 6px;border-radius:3px;font-weight:700;background:${info[1]};color:${info[2]};border:1px solid ${info[3]};`;
+  EH_ADMIN = (nivel==='admin_geral');
+  if(EH_ADMIN) document.getElementById('btn-metas').style.display='';
+}
+// dropdowns topnav
+document.querySelectorAll('.topnav-link[data-dropdown]').forEach(l=>l.addEventListener('click',e=>{e.stopPropagation();const dd=document.getElementById(l.dataset.dropdown);const a=dd.classList.contains('open');document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open'));if(!a)dd.classList.add('open');}));
+document.addEventListener('click',()=>document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')));
+
+// ───────── estado ─────────
+let DADOS=null;           // {linhas, metas}
+let CIAS=[];              // cias presentes, ordenadas
+let SEL=null;             // indicador selecionado (destaque)
+const fmt = n => (n||0).toLocaleString('pt-BR');
+function ciaOrd(c){ const m=(c||'').match(/(\d+)\s*CIA/i); return m?parseInt(m[1]):90; }
+function ciaCurta(c){ const m=(c||'').match(/(\d+)\s*CIA/i); return m?(m[1]+'ª Cia'):(c||'—'); }
+
+async function carregar(){
+  const ano=parseInt(document.getElementById('f-ano').value);
+  document.getElementById('matriz').innerHTML='<div class="loading">Carregando indicadores…</div>';
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_ano:ano})});
+    const j=await r.json();
+    if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
+    // valor[indicador][cia]  e  meta[indicador][cia]
+    const val={}, met={}; const ciaset=new Set();
+    IND.forEach(i=>{val[i.c]={};met[i.c]={};});
+    (j.linhas||[]).forEach(l=>{ if(!val[l.indicador])return; val[l.indicador][l.cia]=Number(l.valor)||0; ciaset.add(l.cia); });
+    (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
+    // cias: só as "N CIA PM MAMB" em ordem (resíduos p/ fim)
+    CIAS=[...ciaset].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
+    DADOS={val,met,ano};
+    render();
+  }catch(e){
+    document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode as migrations 288/289 e carregue os dados (enviar_supabase.py).</span></div>';
+    document.getElementById('tiles').innerHTML='';
+  }
+}
+function somaCia(obj){ return CIAS.reduce((s,c)=>s+(obj[c]||0),0); }
+function cls(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p>=1?'v-ok':(p>=0.8?'v-warn':'v-bad'); }
+function chip(v,meta){ if(!meta||meta<=0) return ''; const p=Math.round(v/meta*100); const k=p>=100?'ok':(p>=80?'warn':'bad'); return `<span class="chip ${k}">${p}%</span>`; }
+
+function render(){
+  // tiles (total BPM por indicador)
+  document.getElementById('tiles').innerHTML = IND.map(i=>{
+    const tot=somaCia(DADOS.val[i.c]);
+    const metaTot=somaCia(DADOS.met[i.c]);
+    const metaTxt = metaTot>0 ? `meta ${fmt(metaTot)} ${chip(tot,metaTot)}` : `<span style="color:var(--text-hint)">${i.u} · sem meta</span>`;
+    return `<div class="tile ${SEL===i.c?'sel':''}" data-c="${i.c}">
+      <div class="code">${i.c}</div><div class="name">${i.n}</div>
+      <div class="val ${cls(tot,metaTot)}">${fmt(tot)}</div>
+      <div class="meta">${metaTxt}</div></div>`;
+  }).join('');
+  document.querySelectorAll('.tile').forEach(t=>t.addEventListener('click',()=>{ SEL = (SEL===t.dataset.c)?null:t.dataset.c; render(); }));
+
+  // matriz Cia × indicador
+  let h='<table class="mx"><thead><tr><th class="esq">Cia</th>';
+  IND.forEach(i=> h+=`<th class="${SEL===i.c?'colsel':''}" title="${i.n}">${i.c}</th>`);
+  h+='</tr></thead><tbody>';
+  CIAS.forEach(c=>{
+    h+=`<tr><td class="esq cia-n">${ciaCurta(c)}</td>`;
+    IND.forEach(i=>{ const v=DADOS.val[i.c][c]||0, m=(DADOS.met[i.c]||{})[c]||0;
+      h+=`<td class="${SEL===i.c?'colsel':''}"><span class="${cls(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(m)}</span>`:''}</td>`; });
+    h+='</tr>';
+  });
+  h+='</tbody><tfoot><tr><td class="esq">TOTAL BPM</td>';
+  IND.forEach(i=>{ const tot=somaCia(DADOS.val[i.c]), mt=somaCia(DADOS.met[i.c]);
+    h+=`<td class="${SEL===i.c?'colsel':''}"><span class="${cls(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(mt)}</span>`:''}</td>`; });
+  h+='</tr></tfoot></table>';
+  document.getElementById('matriz').innerHTML = CIAS.length? h : '<div class="empty">Sem dados para '+DADOS.ano+'. Carregue a extração (enviar_supabase.py).</div>';
+}
+
+// ───────── Excel ─────────
+document.getElementById('btn-excel').addEventListener('click',()=>{
+  if(!DADOS) return;
+  const aoa=[['Cia',...IND.map(i=>i.c)]];
+  CIAS.forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>DADOS.val[i.c][c]||0)]));
+  aoa.push(['TOTAL BPM',...IND.map(i=>somaCia(DADOS.val[i.c]))]);
+  aoa.push([]); aoa.push(['Meta',...IND.map(i=>somaCia(DADOS.met[i.c])||'')]);
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'GDO '+DADOS.ano);
+  XLSX.writeFile(wb,'GDO_'+DADOS.ano+'.xlsx');
+});
+
+// ───────── Editor de metas (admin) ─────────
+const modal=document.getElementById('metas-modal');
+document.getElementById('btn-metas').addEventListener('click',()=>{
+  if(!DADOS) return;
+  document.getElementById('metas-ano').textContent=DADOS.ano;
+  let h='<table class="metas"><thead><tr><th class="esq">Cia</th>'+IND.map(i=>`<th title="${i.n}">${i.c}</th>`).join('')+'</tr></thead><tbody>';
+  CIAS.forEach(c=>{ h+=`<tr><td class="esq">${ciaCurta(c)}</td>`+IND.map(i=>{ const m=(DADOS.met[i.c]||{})[c]||''; return `<td><input type="number" min="0" data-c="${c}" data-i="${i.c}" value="${m}"></td>`; }).join('')+'</tr>'; });
+  h+='</tbody></table>';
+  document.getElementById('metas-grid').innerHTML=h;
+  modal.classList.add('open');
+});
+document.getElementById('metas-cancel').addEventListener('click',()=>modal.classList.remove('open'));
+modal.addEventListener('click',e=>{ if(e.target===modal) modal.classList.remove('open'); });
+document.getElementById('metas-save').addEventListener('click',async function(){
+  const btn=this; btn.disabled=true; btn.textContent='Salvando…';
+  const inputs=[...document.querySelectorAll('#metas-grid input')];
+  let n=0;
+  try{
+    for(const el of inputs){
+      const novo=el.value===''?null:Number(el.value);
+      const cia=el.dataset.c, ind=el.dataset.i;
+      const atual=(DADOS.met[ind]||{})[cia];
+      if(novo===null && (atual===undefined)) continue;
+      if(novo!==null && Number(atual||0)===novo) continue;
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_meta_salvar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_indicador:ind,p_cia:cia,p_ano:DADOS.ano,p_valor:novo||0})});
+      if(!r.ok) throw new Error('HTTP '+r.status); n++;
+    }
+    btn.textContent='Salvo ✓'; setTimeout(()=>{ modal.classList.remove('open'); carregar(); },500);
+  }catch(e){ alert('Erro ao salvar metas: '+(e.message||e)); btn.textContent='Salvar metas'; }
+  finally{ btn.disabled=false; }
+});
+
+// ───────── init ─────────
+(function(){
+  const sel=document.getElementById('f-ano'); const anoAtual=new Date().getFullYear();
+  for(let a=anoAtual; a>=anoAtual-2; a--){ const o=document.createElement('option'); o.value=a; o.textContent=a; sel.appendChild(o); }
+  sel.value=anoAtual; sel.addEventListener('change',carregar);
+  carregar();
+})();
+</script>
+</body>
+</html>
