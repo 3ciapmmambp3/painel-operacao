@@ -191,7 +191,7 @@
 
   <div class="cols2">
     <div>
-      <div class="sec">🏆 Ranking por Cia — <span id="rank-ind" style="color:var(--text-white)">—</span></div>
+      <div class="sec">🏆 Ranking Geral por Cia <span id="rank-ind" style="color:var(--text-hint);font-size:11px;font-weight:600">—</span></div>
       <div class="card" id="ranking"></div>
     </div>
   </div>
@@ -399,37 +399,56 @@ function renderLegenda(){
      +'<span class="lgb"><i style="background:#3fa85f"></i>Meio Ambiente</span>';
   }
 }
+// aproveitamento GERAL de uma Cia = média do (% da meta) de todos os indicadores da visão
+function scoreCia(c){
+  const inds=curInds(), ms=mesesSel(); let soma=0, ps=[], batidas=0, comMeta=0;
+  inds.forEach(i=>{ const v=ms.reduce((s,m)=>s+valCM(i.c,c,m),0); soma+=v;
+    const meta=metaDaCia(i.c,c); if(meta>0){ comMeta++; const p=v/meta; ps.push(p); if(p>=1)batidas++; } });
+  return {c, soma, comMeta, batidas, ap: ps.length? ps.reduce((a,b)=>a+b,0)/ps.length : null};
+}
 function renderRanking(){
   const el=document.getElementById('ranking'); if(!el) return;
-  const inds=curInds(); const si=inds.find(x=>x.c===SEL)||inds[0];
-  const ri=document.getElementById('rank-ind'); if(ri) ri.textContent = si.c+' — '+si.q;
-  const arr=CIAS.map(c=>{ const v=mesesSel().reduce((s,m)=>s+valCM(SEL,c,m),0); const meta=metaDaCia(SEL,c); return {c,v,meta,p:meta>0?v/meta:null}; });
-  arr.sort((a,b)=> b.v-a.v || ciaNum(a.c)-ciaNum(b.c));
-  // ── lista (esquerda) ──
+  const inds=curInds();
+  const ri=document.getElementById('rank-ind'); if(ri) ri.textContent = `GERAL · média do aproveitamento · ${inds.length} indicadores ${VIEW}`;
+  const arr=CIAS.map(scoreCia);
+  const temMeta=arr.some(r=>r.ap!=null);
+  arr.sort((a,b)=> temMeta ? ((b.ap??-1)-(a.ap??-1) || ciaNum(a.c)-ciaNum(b.c)) : (b.soma-a.soma || ciaNum(a.c)-ciaNum(b.c)));
+  // ── lista (esquerda): posição · Cia · metas batidas · aproveitamento ──
   let tbl='<table class="rank">';
-  arr.forEach((r,i)=>{ const ar=ciaArtic(r.c); const sede=ciaSede(r.c);
+  arr.forEach((r,i)=>{ const ar=ciaArtic(r.c), sede=ciaSede(r.c);
     tbl+=`<tr class="${ativa(r.c)?'':'off'}" data-cia="${r.c}">`
      +`<td class="pos">${i+1}º</td>`
      +`<td><span class="nm"><i class="dot" style="background:${corCia(r.c)}"></i>${ciaCurta(r.c)}</span>`
      +`<span class="sub">${sede?sede+' · ':''}${ar?(ar.pel+' Pel · '+ar.gp+' GP · '+ar.mun+' mun.'):''}</span></td>`
-     +`<td class="val">${fmt(r.v)}</td>`
-     +`<td class="pc">${r.p==null?'<span class="muted">—</span>':`<span class="${bandCls(r.p)}">${pctTxt(r.p)}</span>`}</td></tr>`;
+     +`<td class="val">${r.comMeta?`${r.batidas}/${r.comMeta}<span class="sub">metas</span>`:'—'}</td>`
+     +`<td class="pc">${r.ap==null?`<span class="val">${fmt(r.soma)}</span>`:`<span class="${bandCls(r.ap)}">${pctTxt(r.ap)}</span>`}</td></tr>`;
   });
   tbl+='</table>';
-  // ── gráfico de barras (direita): produção por Cia + traço na meta ──
-  const maxS=Math.max(1,...arr.map(r=>Math.max(r.v,r.meta||0)));
-  let chart=`<div class="cap">Produção por Cia no período · <span style="color:var(--text-white)">${si.c}</span></div>`;
-  arr.forEach(r=>{
-    const wv=Math.max(2, r.v/maxS*100), wm=(r.meta>0)?(r.meta/maxS*100):null;
-    const tip=`${ciaCurta(r.c)} · ${fmt(r.v)}`+(r.p!=null?` · ${pctTxt(r.p)} da meta`:'')+(r.meta>0?` · meta ${fmt(Math.round(r.meta))}`:'');
-    chart+=`<div class="rbar-row ${ativa(r.c)?'':'off'}" data-cia="${r.c}" title="${tip}">`
-         +`<span class="rbar-lab">${ciaNum(r.c)}ª</span>`
-         +`<span class="rbar-track"><span class="rbar-fill" style="width:${wv}%;background:${corCia(r.c)}"></span>`
-         +(wm!=null?`<span class="rbar-meta" style="left:${wm}%"></span>`:'')
-         +`</span><span class="rbar-val">${fmt(r.v)}</span></div>`;
-  });
-  chart+=`<div class="rbar-leg"><i></i>traço = meta da Cia</div>`;
-  const foot='<div class="muted" style="margin-top:12px">Clique numa Cia (lista ou barra) p/ ver só ela. Ranking pelo indicador selecionado (SOMA do período). <b>Por Pelotão e por Grupamento</b>: em breve — depende da normalização da fração dos REDS.</div>';
+  // ── gráfico (direita): barras do aproveitamento geral, traço no 100% ──
+  let chart;
+  if(temMeta){
+    const maxS=Math.max(1,...arr.map(r=>r.ap||0)), ref=100/maxS;
+    chart=`<div class="cap">Aproveitamento geral · <span style="color:var(--text-white)">média do % da meta (${inds.length} ind.)</span></div>`;
+    arr.forEach(r=>{ const wv=(r.ap!=null)?Math.max(2,r.ap/maxS*100):0;
+      const tip=`${ciaCurta(r.c)} · aproveit. ${pctTxt(r.ap)} · ${r.batidas}/${r.comMeta} metas`;
+      chart+=`<div class="rbar-row ${ativa(r.c)?'':'off'}" data-cia="${r.c}" title="${tip}">`
+           +`<span class="rbar-lab">${ciaNum(r.c)}ª</span>`
+           +`<span class="rbar-track"><span class="rbar-fill" style="width:${wv}%;background:${corCia(r.c)}"></span>`
+           +`<span class="rbar-meta" style="left:${ref}%"></span></span>`
+           +`<span class="rbar-val">${pctTxt(r.ap)}</span></div>`;
+    });
+    chart+=`<div class="rbar-leg"><i></i>traço = 100% (meta batida)</div>`;
+  } else {
+    const maxS=Math.max(1,...arr.map(r=>r.soma));
+    chart=`<div class="cap">Produção total por Cia · <span style="color:var(--text-white)">soma dos ${inds.length} indicadores</span></div>`;
+    arr.forEach(r=>{ const wv=Math.max(2,r.soma/maxS*100);
+      chart+=`<div class="rbar-row ${ativa(r.c)?'':'off'}" data-cia="${r.c}" title="${ciaCurta(r.c)} · ${fmt(r.soma)}">`
+           +`<span class="rbar-lab">${ciaNum(r.c)}ª</span>`
+           +`<span class="rbar-track"><span class="rbar-fill" style="width:${wv}%;background:${corCia(r.c)}"></span></span>`
+           +`<span class="rbar-val">${fmt(r.soma)}</span></div>`;
+    });
+  }
+  const foot='<div class="muted" style="margin-top:12px">Ranking <b>geral</b>: Cias ordenadas pela média do % da meta de <b>todos os indicadores</b> do período. Clique numa Cia (lista ou barra) p/ ver só ela. <b>Por Pelotão e por Grupamento</b>: em breve — depende da normalização da fração dos REDS.</div>';
   el.innerHTML=`<div class="rank-wrap"><div class="rank-list">${tbl}</div><div class="rank-chart">${chart}</div></div>${foot}`;
   el.querySelectorAll('[data-cia]').forEach(x=>x.addEventListener('click',()=>isolarCia(x.dataset.cia)));
 }
