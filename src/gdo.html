@@ -279,8 +279,18 @@ async function carregar(){
 function _match(r){ return (CIASEL.size===0||CIASEL.has(r.cia)) && (PELSEL===''||String(r.pel||'')===PELSEL) && (GPSEL===''||String(r.gp||'')===GPSEL); }
 function somaInd(ind){ return (DADOS?DADOS.rows:[]).reduce((s,r)=>s+((r.indicador===ind&&_match(r))?r.valor:0),0); }
 function valCiaInd(cia,ind){ return (DADOS?DADOS.rows:[]).reduce((s,r)=>s+((r.cia===cia&&r.indicador===ind&&(PELSEL===''||String(r.pel||'')===PELSEL)&&(GPSEL===''||String(r.gp||'')===GPSEL))?r.valor:0),0); }
-function metaCia(cia,ind){ return Number((DADOS.met[ind]||{})[cia])||0; }
-function metaAtivas(ind){ const m=DADOS.met[ind]||{}; if(CIASEL.size===0) return Number(m['BPM'])||0; return ciasAtivas().reduce((s,c)=>s+(Number(m[c])||0),0); }
+// meta PRÓ-RATEADA pelo período (ano inteiro=meta anual; 1 mês≈meta/12; 10 dias=meta×10/365)
+function diasAnoDe(y){ return ((y%4===0&&y%100!==0)||y%400===0)?366:365; }
+function fatorPeriodo(){
+  if(!DADOS) return 1;
+  const di=new Date(DADOS.di+'T00:00:00'), df=new Date(DADOS.df+'T00:00:00');
+  const dias=Math.round((df-di)/86400000)+1;
+  return Math.max(0, Math.min(1, dias/diasAnoDe(+DADOS.di.slice(0,4))));
+}
+function ehAnoCheio(){ return Math.abs(fatorPeriodo()-1)<1e-9; }
+function metaLabel(){ return ehAnoCheio()?'Meta anual':'Meta do período'; }
+function metaCia(cia,ind){ return (Number((DADOS.met[ind]||{})[cia])||0)*fatorPeriodo(); }
+function metaAtivas(ind){ const m=DADOS.met[ind]||{}; const base=(CIASEL.size===0)?(Number(m['BPM'])||0):ciasAtivas().reduce((s,c)=>s+(Number(m[c])||0),0); return base*fatorPeriodo(); }
 function pctOf(v,meta){ return (meta&&meta>0)? v/meta : null; }
 function statCard(p){ return p==null?'none':(p>=0.90?'ok':'bad'); }    // card: verde ≥90% senão vermelho (padrão quadro CPE)
 function clsCell(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p>=1?'v-ok':(p>=0.8?'v-warn':'v-bad'); }
@@ -300,7 +310,7 @@ function render(){
       <div class="head"><div class="ic">${i.ic}</div><div class="nm">${i.n}</div></div>
       <div class="grid3">
         <div class="col"><span class="k">Acumulado</span><span class="acc">${fmt(acc)}</span></div>
-        <div class="col"><span class="k">Meta anual</span><span class="mta">${meta>0?fmt(meta):'—'}</span></div>
+        <div class="col"><span class="k">${metaLabel()}</span><span class="mta">${meta>0?fmt(Math.round(meta)):'—'}</span></div>
         <div class="col pct"><span class="k">% da meta</span>${pctTxt}</div>
       </div>${bar}</div>`;
   }).join('');
@@ -313,12 +323,12 @@ function render(){
   CIAS.forEach(c=>{
     h+=`<tr data-cia="${c}" class="${ativa(c)?'':'off'}">`+`<td class="esq cia-n">${ciaCurta(c)}</td>`;
     IND.forEach(i=>{ const v=valCiaInd(c,i.c), m=metaCia(c,i.c);
-      h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(m)}</span>`:''}</td>`; });
+      h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(Math.round(m))}</span>`:''}</td>`; });
     h+='</tr>';
   });
   h+='</tbody><tfoot><tr><td class="esq">TOTAL</td>';
   IND.forEach(i=>{ const tot=somaInd(i.c), mt=metaAtivas(i.c);
-    h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(mt)}</span>`:''}</td>`; });
+    h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(Math.round(mt))}</span>`:''}</td>`; });
   h+='</tr></tfoot></table>';
   document.getElementById('matriz').innerHTML = CIAS.length? h : '<div class="empty">Sem dados para '+DADOS.ano+'. Carregue a extração (enviar_supabase.py).</div>';
   document.querySelectorAll('table.mx tbody tr').forEach(tr=>tr.addEventListener('click',()=>toggleCia(tr.dataset.cia)));
@@ -441,7 +451,7 @@ document.getElementById('btn-excel').addEventListener('click',()=>{
   const aoa=[['Cia',...IND.map(i=>i.c)]];
   ciasAtivas().forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>valCiaInd(c,i.c))]));
   aoa.push(['TOTAL',...IND.map(i=>somaInd(i.c))]);
-  aoa.push([]); aoa.push(['Meta',...IND.map(i=>metaAtivas(i.c)||'')]);
+  aoa.push([]); aoa.push([metaLabel(),...IND.map(i=>Math.round(metaAtivas(i.c))||'')]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'GDO '+DADOS.ano);
   XLSX.writeFile(wb,`GDO_${DADOS.di}_a_${DADOS.df}.xlsx`);
 });
@@ -473,10 +483,10 @@ document.getElementById('btn-ppt').addEventListener('click',async function(){
       s.addText(i.n,{x:x+0.9,y:y+0.16,w:CW-1.05,h:0.66,fontSize:9.5,bold:true,color:VERDE,fontFace:'Arial',valign:'middle'});
       const yk=y+1.0;
       s.addText('ACUMULADO',{x:x+0.18,y:yk,w:1.1,h:0.2,fontSize:7.5,bold:true,color:CINZA});
-      s.addText('META ANUAL',{x:x+1.1,y:yk,w:1.0,h:0.2,fontSize:7.5,bold:true,color:CINZA});
+      s.addText(metaLabel().toUpperCase(),{x:x+1.1,y:yk,w:1.0,h:0.2,fontSize:7.5,bold:true,color:CINZA});
       s.addText('% DA META',{x:x+2.0,y:yk,w:0.85,h:0.2,fontSize:7.5,bold:true,color:ok?VERDE2:VERM});
       s.addText(fmt(acc),{x:x+0.18,y:yk+0.2,w:1.0,h:0.45,fontSize:19,bold:true,color:ESC});
-      s.addText(meta>0?fmt(meta):'—',{x:x+1.1,y:yk+0.24,w:0.9,h:0.4,fontSize:14,color:CINZA});
+      s.addText(meta>0?fmt(Math.round(meta)):'—',{x:x+1.1,y:yk+0.24,w:0.9,h:0.4,fontSize:14,color:CINZA});
       s.addShape(pptx.ShapeType.roundRect,{x:x+2.0,y:yk+0.2,w:0.77,h:0.42,rectRadius:0.07,fill:{color:p==null?'DDDDDD':(ok?VERDE2:VERM)}});
       s.addText(p==null?'—':Math.round(p*100)+'%',{x:x+2.0,y:yk+0.2,w:0.77,h:0.42,align:'center',valign:'middle',fontSize:13,bold:true,color:'FFFFFF'});
       // barra
