@@ -8,8 +8,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Desempenho Operacional (GDO/CPE) — BPM MAmb</title>
   <link rel="stylesheet" href="styles/global.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="auth.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
   <script src="pwa.js" defer></script>
   <style>
     body{display:flex;flex-direction:column;min-height:100vh;}
@@ -22,48 +25,77 @@
     .topnav-dropdown a{display:block;padding:9px 12px;color:var(--text-white);font-size:12.5px;border-radius:6px;text-decoration:none;}
     .topnav-dropdown a:hover{background:var(--bg-hover);color:var(--gold);}
 
-    .wrap{width:100%;max-width:1240px;margin:0 auto;padding:20px 20px 46px;flex:1;}
-    .gdo-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
+    .wrap{width:100%;max-width:1320px;margin:0 auto;padding:18px 20px 46px;flex:1;}
+    .gdo-top{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;}
     .gdo-top h2{font-size:17px;color:var(--text-white);margin:0;}
     .gdo-top .sub{font-size:12px;color:var(--text-muted);margin-top:3px;}
-    .gdo-ctrls{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;}
+
+    /* ── barra de filtros ── */
+    .filtros{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:11px 14px;margin-bottom:18px;}
     .fg{display:flex;flex-direction:column;gap:4px;}
-    .fg label{font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:700;}
+    .fg label{font-size:10px;color:var(--text-muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px;}
     .fg select{background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:12px;}
+    .fsep{width:1px;align-self:stretch;background:var(--border);margin:0 2px;}
+    .spacer{flex:1;}
+    .btn-row{display:flex;gap:8px;flex-wrap:wrap;}
+    /* dropdown de Cias (multi) */
+    details.cias{position:relative;}
+    details.cias>summary{list-style:none;cursor:pointer;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:6px;padding:7px 12px;font-size:12px;white-space:nowrap;}
+    details.cias>summary::-webkit-details-marker{display:none;}
+    details.cias .pane{position:absolute;z-index:60;top:calc(100% + 4px);left:0;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;box-shadow:0 12px 26px rgba(0,0,0,.45);padding:8px;min-width:180px;}
+    details.cias .pane label{display:flex;align-items:center;gap:7px;padding:5px 7px;border-radius:5px;font-size:12.5px;color:var(--text-white);cursor:pointer;text-transform:none;letter-spacing:0;}
+    details.cias .pane label:hover{background:var(--bg-hover);}
+    details.cias .pane hr{border:none;border-top:1px solid var(--border);margin:5px 0;}
 
-    /* KPI tiles */
-    .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px;}
-    @media(max-width:980px){ .tiles{grid-template-columns:repeat(2,1fr);} }
-    @media(max-width:560px){ .tiles{grid-template-columns:1fr;} }
-    .tile{background:var(--bg-card);border:1px solid var(--border);border-top:3px solid var(--gold);border-radius:10px;padding:14px 16px;cursor:pointer;transition:border-color .15s,transform .15s;}
-    .tile:hover{transform:translateY(-2px);border-color:var(--gold);}
-    .tile.sel{box-shadow:0 0 0 2px var(--gold) inset;}
-    .tile .code{font-size:12px;font-weight:800;color:var(--gold);letter-spacing:.5px;}
-    .tile .name{font-size:11px;color:var(--text-muted);line-height:1.35;margin-top:2px;min-height:30px;}
-    .tile .val{font-size:30px;font-weight:800;color:var(--text-white);line-height:1;margin-top:8px;}
-    .tile .meta{font-size:11px;margin-top:6px;color:var(--text-hint);}
-    .tile .chip{display:inline-block;font-size:10px;font-weight:700;padding:1px 8px;border-radius:20px;margin-left:6px;}
-    .chip.ok{color:var(--success);background:var(--success-bg);}
-    .chip.warn{color:#ffb300;background:rgba(255,179,0,.14);}
-    .chip.bad{color:var(--danger);background:rgba(239,83,80,.14);}
+    /* ── cards oficiais CPE ── */
+    .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:13px;margin-bottom:22px;}
+    @media(max-width:1080px){ .cards{grid-template-columns:repeat(2,1fr);} }
+    @media(max-width:560px){ .cards{grid-template-columns:1fr;} }
+    .ind{position:relative;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px 15px 13px;cursor:pointer;transition:transform .13s,border-color .13s,box-shadow .13s;overflow:hidden;}
+    .ind:hover{transform:translateY(-2px);border-color:var(--gold);}
+    .ind.sel{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset;}
+    .ind .head{display:flex;align-items:center;gap:10px;min-height:46px;}
+    .ind .ic{width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#1e6b4f,#14492f);display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;box-shadow:0 2px 6px rgba(0,0,0,.3);}
+    .ind .nm{font-size:10.5px;font-weight:800;color:var(--text-white);line-height:1.25;text-transform:uppercase;letter-spacing:.2px;}
+    .ind .grid3{display:flex;align-items:flex-end;gap:10px;margin-top:12px;}
+    .ind .col{display:flex;flex-direction:column;gap:2px;}
+    .ind .col .k{font-size:8.5px;color:var(--text-muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px;}
+    .ind .acc{font-size:26px;font-weight:800;color:var(--text-white);line-height:1;}
+    .ind .mta{font-size:15px;font-weight:700;color:var(--text-hint);line-height:1;padding-bottom:2px;}
+    .ind .pct{margin-left:auto;}
+    .ind .badge{font-size:14px;font-weight:800;padding:5px 9px;border-radius:7px;color:#fff;line-height:1;}
+    .badge.ok{background:#1e7d45;} .badge.bad{background:#c0392b;} .badge.none{background:var(--bg-hover);color:var(--text-muted);}
+    .ind .bar{height:7px;border-radius:5px;background:var(--bg-hover);margin-top:11px;overflow:hidden;}
+    .ind .bar>span{display:block;height:100%;border-radius:5px;}
+    .bar>span.ok{background:#1e7d45;} .bar>span.bad{background:#c0392b;}
+    .ind .nomet{font-size:9.5px;color:var(--text-hint);margin-top:11px;}
 
-    .sec{font-size:13px;font-weight:800;color:var(--gold);margin:6px 2px 12px;display:flex;align-items:center;gap:8px;}
-    .card{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:20px;}
+    .sec{font-size:13px;font-weight:800;color:var(--gold);margin:4px 2px 11px;display:flex;align-items:center;gap:8px;}
+    .cols{display:grid;grid-template-columns:1.05fr .95fr;gap:16px;align-items:start;}
+    @media(max-width:960px){ .cols{grid-template-columns:1fr;} }
+    .card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:18px;}
+    #mapa{height:430px;border-radius:9px;overflow:hidden;background:var(--bg-dark);}
+    .leaflet-container{background:#0d1512;font:inherit;}
+    .map-legend{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:11px;color:var(--text-muted);flex-wrap:wrap;}
+    .map-legend .grad{height:11px;width:150px;border-radius:3px;background:linear-gradient(90deg,#1b3a2a,#2f7d50,#7fd99a);}
+    .cia-tip{font-size:12px;}
+    .cia-tip b{color:#fff;}
+
     .tblwrap{overflow-x:auto;}
-    table.mx{width:100%;border-collapse:collapse;font-size:12.5px;min-width:760px;}
-    table.mx th{color:var(--text-muted);text-transform:uppercase;font-size:10.5px;font-weight:700;padding:8px 9px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap;}
+    table.mx{width:100%;border-collapse:collapse;font-size:12px;min-width:420px;}
+    table.mx th{color:var(--text-muted);text-transform:uppercase;font-size:10px;font-weight:700;padding:7px 8px;text-align:center;border-bottom:1px solid var(--border);white-space:nowrap;}
     table.mx th.esq,table.mx td.esq{text-align:left;}
-    table.mx td{padding:8px 9px;text-align:center;border-bottom:1px solid var(--border);color:var(--text-white);}
+    table.mx td{padding:7px 8px;text-align:center;border-bottom:1px solid var(--border);color:var(--text-white);}
+    table.mx tbody tr{cursor:pointer;}
     table.mx tbody tr:hover{background:var(--bg-hover);}
+    table.mx tbody tr.off{opacity:.33;}
+    table.mx tbody tr.hot td{background:rgba(155,138,92,.12);}
     table.mx tfoot td{font-weight:800;border-top:2px solid var(--gold);}
-    table.mx th.colsel,table.mx td.colsel{background:rgba(155,138,92,.10);}
     .cia-n{font-weight:700;}
-    .vmeta{font-size:9.5px;color:var(--text-hint);display:block;}
+    .vmeta{font-size:9px;color:var(--text-hint);display:block;}
     .v-ok{color:var(--success);} .v-warn{color:#ffb300;} .v-bad{color:var(--danger);}
 
     .loading,.empty{color:var(--text-muted);text-align:center;padding:46px 0;font-size:13px;}
-    .btn-row{display:flex;gap:8px;}
-    /* editor de metas */
     #metas-modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:500;padding:16px;}
     #metas-modal.open{display:flex;}
     .modal-box{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;max-width:900px;width:100%;max-height:88vh;overflow:auto;padding:18px 20px;}
@@ -71,7 +103,7 @@
     table.metas{width:100%;border-collapse:collapse;font-size:12px;}
     table.metas th,table.metas td{padding:5px 7px;border-bottom:1px solid var(--border);text-align:center;}
     table.metas th.esq,table.metas td.esq{text-align:left;color:var(--text-muted);}
-    table.metas input{width:72px;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:5px;padding:4px 6px;text-align:center;font-size:12px;}
+    table.metas input{width:70px;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:5px;padding:4px 6px;text-align:center;font-size:12px;}
     .muted{color:var(--text-muted);font-size:11.5px;}
   </style>
 </head>
@@ -103,27 +135,53 @@
       <h2>Dashboard de Desempenho Operacional</h2>
       <div class="sub">8 indicadores do Caderno Metodológico CPE · comparativo entre as Cias · <span style="color:var(--text-hint)">quanto maior, melhor</span></div>
     </div>
-    <div class="gdo-ctrls">
-      <div class="fg"><label>Ano</label><select id="f-ano"></select></div>
-      <div class="btn-row">
-        <button class="btn-outline" id="btn-excel">⬇ Excel</button>
-        <button class="btn-outline" id="btn-metas" style="display:none;">🎯 Metas</button>
-      </div>
+  </div>
+
+  <div class="filtros">
+    <div class="fg"><label>Ano</label><select id="f-ano"></select></div>
+    <div class="fsep"></div>
+    <div class="fg"><label>Período — de</label><select id="f-mi"></select></div>
+    <div class="fg"><label>até</label><select id="f-mf"></select></div>
+    <div class="fsep"></div>
+    <div class="fg"><label>Cias</label>
+      <details class="cias" id="dd-cias"><summary id="cias-sum">Todas as Cias</summary>
+        <div class="pane" id="cias-pane"></div>
+      </details>
+    </div>
+    <div class="spacer"></div>
+    <div class="btn-row" style="align-self:flex-end;">
+      <button class="btn-outline" id="btn-ppt">📊 PowerPoint</button>
+      <button class="btn-outline" id="btn-excel">⬇ Excel</button>
+      <button class="btn-outline" id="btn-metas" style="display:none;">🎯 Metas</button>
     </div>
   </div>
 
-  <div id="tiles" class="tiles"></div>
+  <div id="cards" class="cards"></div>
 
-  <div class="sec">📊 Comparativo por Cia</div>
-  <div class="card">
-    <div id="matriz" class="tblwrap"><div class="loading">Carregando indicadores…</div></div>
-    <div class="muted" style="margin-top:10px;">Células coloridas comparam com a meta cadastrada (verde ≥ meta · amarelo ≥ 80% · vermelho &lt; 80%). Sem meta cadastrada, mostra só o valor.</div>
+  <div class="cols">
+    <div>
+      <div class="sec">🗺️ Mapa por Cia — <span id="map-ind" style="color:var(--text-white)">clique num card</span></div>
+      <div class="card" style="padding:12px;">
+        <div id="mapa"></div>
+        <div class="map-legend">
+          <span id="leg-min">—</span><span class="grad"></span><span id="leg-max">—</span>
+          <span style="margin-left:auto;color:var(--text-hint)">clique numa Cia p/ filtrar</span>
+        </div>
+      </div>
+    </div>
+    <div>
+      <div class="sec">📋 Comparativo por Cia</div>
+      <div class="card">
+        <div id="matriz" class="tblwrap"><div class="loading">Carregando indicadores…</div></div>
+        <div class="muted" style="margin-top:9px;">Clique numa linha p/ filtrar a Cia. Cores comparam com a meta (verde ≥ meta · amarelo ≥ 80% · vermelho &lt; 80%).</div>
+      </div>
+    </div>
   </div>
 </div>
 
 <div id="metas-modal"><div class="modal-box">
-  <h3>Metas por indicador × Cia — <span id="metas-ano"></span></h3>
-  <div class="muted" style="margin-bottom:10px;">Edite e salve. Afeta o cálculo de atingimento no dashboard. (Somente Admin Geral.)</div>
+  <h3>Metas anuais por indicador × Cia — <span id="metas-ano"></span></h3>
+  <div class="muted" style="margin-bottom:10px;">Edite e salve. Afeta o cálculo de atingimento (% da meta). Somente Admin Geral.</div>
   <div id="metas-grid"></div>
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px;">
     <button class="btn-outline" id="metas-cancel">Fechar</button>
@@ -132,16 +190,18 @@
 </div></div>
 
 <script>
+// ordem/identidade oficial dos indicadores CPE (igual ao quadro "METAS PACTUADAS")
 const IND = [
-  {c:'MP',   n:'Prisão por Mandado de Prisão',          u:'prisões'},
-  {c:'TD',   n:'Tráfico com autor preso',               u:'REDS'},
-  {c:'VRAP', n:'Veíc. recuperado/adulterado c/ preso',  u:'veículos'},
-  {c:'IPR',  n:'Indicador de Policiamento Rural',       u:'RATs'},
-  {c:'PAC',  n:'Prisão de autor de crime ambiental',    u:'prisões'},
-  {c:'VCA',  n:'Veíc. apreendido em crime ambiental',   u:'veículos'},
-  {c:'OAA',  n:'Ocorrências c/ apreensão de animais',   u:'REDS'},
-  {c:'CAM',  n:'Apreensão de materiais ambientais',     u:'REDS'},
+  {c:'IPR', n:'INDICADOR DE POLICIAMENTO RURAL',                         u:'RATs',    ic:'⛰️'},
+  {c:'TD',  n:'TRÁFICO DE DROGAS COM PRISÃO DO AUTOR',                   u:'REDS',    ic:'💊'},
+  {c:'MP',  n:'MANDADOS DE PRISÃO',                                      u:'prisões', ic:'🔒'},
+  {c:'VRAP',n:'VEÍCULOS RECUPERADOS E ADULTERADOS COM PRISÃO DO AUTOR',  u:'veículos',ic:'🚗'},
+  {c:'PAC', n:'PRISÃO DE AUTOR DE CRIMES AMBIENTAIS',                    u:'prisões', ic:'🐾'},
+  {c:'VCA', n:'VEÍCULOS APREENDIDOS EM CRIMES AMBIENTAIS',               u:'veículos',ic:'🚙'},
+  {c:'OAA', n:'OCORRÊNCIAS COM APREENSÃO DE ANIMAIS',                    u:'REDS',    ic:'🦜'},
+  {c:'CAM', n:'APREENSÃO DE MATERIAIS EM CRIMES E INFRAÇÕES AMBIENTAIS', u:'REDS',    ic:'📦'},
 ];
+const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const H = {'apikey':SB_AUTH_KEY,'Authorization':'Bearer '+SB_AUTH_KEY,'Content-Type':'application/json'};
 
 const sessao = (function(){
@@ -162,82 +222,225 @@ if(sessao){
   EH_ADMIN = (nivel==='admin_geral');
   if(EH_ADMIN) document.getElementById('btn-metas').style.display='';
 }
-// dropdowns topnav
 document.querySelectorAll('.topnav-link[data-dropdown]').forEach(l=>l.addEventListener('click',e=>{e.stopPropagation();const dd=document.getElementById(l.dataset.dropdown);const a=dd.classList.contains('open');document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open'));if(!a)dd.classList.add('open');}));
-document.addEventListener('click',()=>document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')));
+document.addEventListener('click',e=>{ document.querySelectorAll('.topnav-dropdown.open').forEach(d=>d.classList.remove('open')); const dd=document.getElementById('dd-cias'); if(dd&&dd.open&&!dd.contains(e.target))dd.open=false; });
 
 // ───────── estado ─────────
-let DADOS=null;           // {linhas, metas}
-let CIAS=[];              // cias presentes, ordenadas
-let SEL=null;             // indicador selecionado (destaque)
-const fmt = n => (n||0).toLocaleString('pt-BR');
+let DADOS=null;             // {val, met, ano}
+let CIAS=[];                // cias presentes (ordenadas)
+let CIASEL=new Set();       // cias ativas (filtro) — vazio = todas
+let SEL='IPR';              // indicador em foco (mapa/destaque)
+let MAP=null, LYR=null, GEO=null;
+const fmt = n => (Number(n)||0).toLocaleString('pt-BR');
 function ciaOrd(c){ const m=(c||'').match(/(\d+)\s*CIA/i); return m?parseInt(m[1]):90; }
 function ciaCurta(c){ const m=(c||'').match(/(\d+)\s*CIA/i); return m?(m[1]+'ª Cia'):(c||'—'); }
+function ativa(c){ return CIASEL.size===0 || CIASEL.has(c); }
+function ciasAtivas(){ return CIASEL.size===0 ? CIAS.slice() : CIAS.filter(ativa); }
 
 async function carregar(){
   const ano=parseInt(document.getElementById('f-ano').value);
+  const mi=parseInt(document.getElementById('f-mi').value), mf=parseInt(document.getElementById('f-mf').value);
   document.getElementById('matriz').innerHTML='<div class="loading">Carregando indicadores…</div>';
   try{
-    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token,p_ano:ano})});
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores`,{method:'POST',headers:H,
+      body:JSON.stringify({p_token:sessao.token,p_ano:ano,p_mes_ini:mi,p_mes_fim:mf})});
     const j=await r.json();
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
-    // valor[indicador][cia]  e  meta[indicador][cia]
     const val={}, met={}; const ciaset=new Set();
     IND.forEach(i=>{val[i.c]={};met[i.c]={};});
     (j.linhas||[]).forEach(l=>{ if(!val[l.indicador])return; val[l.indicador][l.cia]=Number(l.valor)||0; ciaset.add(l.cia); });
     (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
-    // cias: só as "N CIA PM MAMB" em ordem (resíduos p/ fim)
     CIAS=[...ciaset].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
-    DADOS={val,met,ano};
+    DADOS={val,met,ano,mi,mf};
+    montarCias();
     render();
   }catch(e){
-    document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode as migrations 288/289 e carregue os dados (enviar_supabase.py).</span></div>';
-    document.getElementById('tiles').innerHTML='';
+    document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode as migrations 288/289/290 e carregue os dados (enviar_supabase.py).</span></div>';
+    document.getElementById('cards').innerHTML='';
   }
 }
-function somaCia(obj){ return CIAS.reduce((s,c)=>s+(obj[c]||0),0); }
-function cls(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p>=1?'v-ok':(p>=0.8?'v-warn':'v-bad'); }
-function chip(v,meta){ if(!meta||meta<=0) return ''; const p=Math.round(v/meta*100); const k=p>=100?'ok':(p>=80?'warn':'bad'); return `<span class="chip ${k}">${p}%</span>`; }
+function somaAtivas(obj){ return ciasAtivas().reduce((s,c)=>s+(obj[c]||0),0); }
+function pctOf(v,meta){ return (meta&&meta>0)? v/meta : null; }
+function statCard(p){ return p==null?'none':(p>=0.90?'ok':'bad'); }    // card: verde ≥90% senão vermelho (padrão quadro CPE)
+function clsCell(v,meta){ if(!meta||meta<=0) return ''; const p=v/meta; return p>=1?'v-ok':(p>=0.8?'v-warn':'v-bad'); }
 
+// ───────── render ─────────
 function render(){
-  // tiles (total BPM por indicador)
-  document.getElementById('tiles').innerHTML = IND.map(i=>{
-    const tot=somaCia(DADOS.val[i.c]);
-    const metaTot=somaCia(DADOS.met[i.c]);
-    const metaTxt = metaTot>0 ? `meta ${fmt(metaTot)} ${chip(tot,metaTot)}` : `<span style="color:var(--text-hint)">${i.u} · sem meta</span>`;
-    return `<div class="tile ${SEL===i.c?'sel':''}" data-c="${i.c}">
-      <div class="code">${i.c}</div><div class="name">${i.n}</div>
-      <div class="val ${cls(tot,metaTot)}">${fmt(tot)}</div>
-      <div class="meta">${metaTxt}</div></div>`;
+  // cards oficiais
+  document.getElementById('cards').innerHTML = IND.map(i=>{
+    const acc=somaAtivas(DADOS.val[i.c]);
+    const meta=somaAtivas(DADOS.met[i.c]);
+    const p=pctOf(acc,meta); const st=statCard(p);
+    const pctTxt = p==null ? `<span class="badge none" title="sem meta cadastrada">—</span>`
+                           : `<span class="badge ${st}">${Math.round(p*100)}%</span>`;
+    const bar = p==null ? `<div class="nomet">${i.u} · sem meta cadastrada</div>`
+                        : `<div class="bar"><span class="${st}" style="width:${Math.min(100,Math.round(p*100))}%"></span></div>`;
+    return `<div class="ind ${SEL===i.c?'sel':''}" data-c="${i.c}">
+      <div class="head"><div class="ic">${i.ic}</div><div class="nm">${i.n}</div></div>
+      <div class="grid3">
+        <div class="col"><span class="k">Acumulado</span><span class="acc">${fmt(acc)}</span></div>
+        <div class="col"><span class="k">Meta anual</span><span class="mta">${meta>0?fmt(meta):'—'}</span></div>
+        <div class="col pct"><span class="k">% da meta</span>${pctTxt}</div>
+      </div>${bar}</div>`;
   }).join('');
-  document.querySelectorAll('.tile').forEach(t=>t.addEventListener('click',()=>{ SEL = (SEL===t.dataset.c)?null:t.dataset.c; render(); }));
+  document.querySelectorAll('.ind').forEach(t=>t.addEventListener('click',()=>{ SEL=t.dataset.c; render(); }));
 
   // matriz Cia × indicador
   let h='<table class="mx"><thead><tr><th class="esq">Cia</th>';
-  IND.forEach(i=> h+=`<th class="${SEL===i.c?'colsel':''}" title="${i.n}">${i.c}</th>`);
+  IND.forEach(i=> h+=`<th title="${i.n}" class="${SEL===i.c?'hot':''}">${i.c}</th>`);
   h+='</tr></thead><tbody>';
   CIAS.forEach(c=>{
-    h+=`<tr><td class="esq cia-n">${ciaCurta(c)}</td>`;
+    h+=`<tr data-cia="${c}" class="${ativa(c)?'':'off'}">`+`<td class="esq cia-n">${ciaCurta(c)}</td>`;
     IND.forEach(i=>{ const v=DADOS.val[i.c][c]||0, m=(DADOS.met[i.c]||{})[c]||0;
-      h+=`<td class="${SEL===i.c?'colsel':''}"><span class="${cls(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(m)}</span>`:''}</td>`; });
+      h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(v,m)}">${fmt(v)}</span>${m>0?`<span class="vmeta">/ ${fmt(m)}</span>`:''}</td>`; });
     h+='</tr>';
   });
-  h+='</tbody><tfoot><tr><td class="esq">TOTAL BPM</td>';
-  IND.forEach(i=>{ const tot=somaCia(DADOS.val[i.c]), mt=somaCia(DADOS.met[i.c]);
-    h+=`<td class="${SEL===i.c?'colsel':''}"><span class="${cls(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(mt)}</span>`:''}</td>`; });
+  h+='</tbody><tfoot><tr><td class="esq">TOTAL</td>';
+  IND.forEach(i=>{ const tot=somaAtivas(DADOS.val[i.c]), mt=somaAtivas(DADOS.met[i.c]);
+    h+=`<td class="${SEL===i.c?'hot':''}"><span class="${clsCell(tot,mt)}">${fmt(tot)}</span>${mt>0?`<span class="vmeta">/ ${fmt(mt)}</span>`:''}</td>`; });
   h+='</tr></tfoot></table>';
   document.getElementById('matriz').innerHTML = CIAS.length? h : '<div class="empty">Sem dados para '+DADOS.ano+'. Carregue a extração (enviar_supabase.py).</div>';
+  document.querySelectorAll('table.mx tbody tr').forEach(tr=>tr.addEventListener('click',()=>toggleCia(tr.dataset.cia)));
+
+  const ii=IND.find(x=>x.c===SEL);
+  document.getElementById('map-ind').textContent = ii?(SEL+' — '+ii.n.charAt(0)+ii.n.slice(1).toLowerCase()):'—';
+  pintarMapa();
+}
+
+// ───────── filtro de Cias ─────────
+function montarCias(){
+  const pane=document.getElementById('cias-pane');
+  pane.innerHTML = `<label><input type="checkbox" id="cia-all" ${CIASEL.size===0?'checked':''}> <b>Todas as Cias</b></label><hr>`+
+    CIAS.map(c=>`<label><input type="checkbox" class="cia-ck" value="${c}" ${ativa(c)&&CIASEL.size>0?'checked':''}> ${ciaCurta(c)}</label>`).join('');
+  pane.querySelector('#cia-all').addEventListener('change',e=>{ if(e.target.checked){ CIASEL.clear(); } else { CIASEL=new Set(CIAS); } sumCias(); render(); montarChecks(); });
+  pane.querySelectorAll('.cia-ck').forEach(ck=>ck.addEventListener('change',()=>{
+    CIASEL=new Set([...pane.querySelectorAll('.cia-ck:checked')].map(x=>x.value));
+    sumCias(); render(); montarChecks();
+  }));
+  sumCias();
+}
+function montarChecks(){
+  const pane=document.getElementById('cias-pane'); if(!pane)return;
+  const all=pane.querySelector('#cia-all'); if(all) all.checked = CIASEL.size===0;
+  pane.querySelectorAll('.cia-ck').forEach(ck=>ck.checked = CIASEL.size>0 && CIASEL.has(ck.value));
+}
+function sumCias(){ document.getElementById('cias-sum').textContent = CIASEL.size===0?'Todas as Cias':(CIASEL.size+' Cia'+(CIASEL.size>1?'s':'')); }
+function toggleCia(c){
+  if(CIASEL.size===0){ CIASEL=new Set(CIAS); }      // "todas" → materializa p/ remover 1
+  if(CIASEL.has(c)) CIASEL.delete(c); else CIASEL.add(c);
+  if(CIASEL.size===CIAS.length) CIASEL.clear();      // todas marcadas = "todas"
+  sumCias(); montarChecks(); render();
+}
+
+// ───────── mapa ─────────
+function initMapa(){
+  MAP=L.map('mapa',{zoomControl:true,attributionControl:false,scrollWheelZoom:false}).setView([-19.0,-44.0],6);
+  L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',{maxZoom:16}).addTo(MAP);
+  fetch('assets/cias_mamb.geojson').then(r=>r.json()).then(gj=>{ GEO=gj; desenhaMapa(); if(DADOS) pintarMapa(); })
+    .catch(()=>{ document.getElementById('mapa').innerHTML='<div class="empty" style="padding:30px">Mapa indisponível (assets/cias_mamb.geojson).</div>'; });
+}
+function corEscala(t){ // t 0..1 -> verde PMMG
+  const a=[27,58,42], b=[127,217,154]; // #1b3a2a -> #7fd99a
+  const r=Math.round(a[0]+(b[0]-a[0])*t), g=Math.round(a[1]+(b[1]-a[1])*t), bl=Math.round(a[2]+(b[2]-a[2])*t);
+  return `rgb(${r},${g},${bl})`;
+}
+function valorCia(c){ return (DADOS&&DADOS.val[SEL]&&DADOS.val[SEL][c])||0; }
+function desenhaMapa(){
+  if(LYR){ MAP.removeLayer(LYR); }
+  LYR=L.geoJSON(GEO,{
+    style:()=>({color:'#0c110e',weight:1.3,fillColor:'#2f7d50',fillOpacity:.75}),
+    onEachFeature:(f,ly)=>{
+      const c=f.properties.cia;
+      ly.on('click',()=>toggleCia(c));
+      ly.on('mouseover',()=>ly.setStyle({weight:2.6,color:'#9b8a5c'}));
+      ly.on('mouseout',()=>ly.setStyle({weight:1.3,color:'#0c110e'}));
+    }
+  }).addTo(MAP);
+  try{ MAP.fitBounds(LYR.getBounds(),{padding:[12,12]}); }catch(e){}
+}
+function pintarMapa(){
+  if(!LYR||!DADOS) return;
+  const vals=CIAS.map(valorCia); const max=Math.max(1,...vals);
+  document.getElementById('leg-min').textContent='0';
+  document.getElementById('leg-max').textContent=fmt(max);
+  LYR.eachLayer(ly=>{
+    const c=ly.feature.properties.cia; const v=valorCia(c); const t=v/max;
+    const on=ativa(c);
+    ly.setStyle({fillColor:corEscala(t),fillOpacity:on?.82:.18,color:on?'#0c110e':'#333',weight:1.3});
+    const meta=(DADOS.met[SEL]||{})[c]||0; const p=meta>0?Math.round(v/meta*100)+'%':'—';
+    ly.bindTooltip(`<div class="cia-tip"><b>${ciaCurta(c)}</b><br>${SEL}: <b>${fmt(v)}</b>${meta>0?` &nbsp;·&nbsp; meta ${fmt(meta)} (${p})`:''}</div>`,{sticky:true});
+  });
 }
 
 // ───────── Excel ─────────
 document.getElementById('btn-excel').addEventListener('click',()=>{
   if(!DADOS) return;
   const aoa=[['Cia',...IND.map(i=>i.c)]];
-  CIAS.forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>DADOS.val[i.c][c]||0)]));
-  aoa.push(['TOTAL BPM',...IND.map(i=>somaCia(DADOS.val[i.c]))]);
-  aoa.push([]); aoa.push(['Meta',...IND.map(i=>somaCia(DADOS.met[i.c])||'')]);
+  ciasAtivas().forEach(c=> aoa.push([ciaCurta(c),...IND.map(i=>DADOS.val[i.c][c]||0)]));
+  aoa.push(['TOTAL',...IND.map(i=>somaAtivas(DADOS.val[i.c]))]);
+  aoa.push([]); aoa.push(['Meta anual',...IND.map(i=>somaAtivas(DADOS.met[i.c])||'')]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aoa),'GDO '+DADOS.ano);
-  XLSX.writeFile(wb,'GDO_'+DADOS.ano+'.xlsx');
+  XLSX.writeFile(wb,`GDO_${DADOS.ano}_${MES[DADOS.mi-1]}-${MES[DADOS.mf-1]}.xlsx`);
+});
+
+// ───────── PowerPoint (padrão PMMG) ─────────
+async function dataURL(url){ try{ const b=await (await fetch(url)).blob(); return await new Promise(res=>{const f=new FileReader();f.onload=()=>res(f.result);f.readAsDataURL(b);}); }catch(e){ return null; } }
+document.getElementById('btn-ppt').addEventListener('click',async function(){
+  if(!DADOS){ return; } if(typeof PptxGenJS==='undefined'){ alert('Biblioteca de PowerPoint não carregou. Tente recarregar a página.'); return; }
+  const btn=this, txt=btn.textContent; btn.disabled=true; btn.textContent='Gerando…';
+  try{
+    const VERDE='16412E', VERDE2='1E7D45', CREME='F3EFE6', VERM='C0392B', ESC='1A1A1A', CINZA='6B6B6B';
+    const pptx=new PptxGenJS(); pptx.defineLayout({name:'W',width:13.33,height:7.5}); pptx.layout='W';
+    const logo=await dataURL('assets/escudo-pmmg.png'), bmamb=await dataURL('assets/brasao-bpmmamb.png');
+    const s=pptx.addSlide(); s.background={color:CREME};
+    s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:0.28,h:7.5,fill:{color:VERDE}});
+    s.addText(`METAS PACTUADAS COM O BPM MAMB PARA O ANO DE ${DADOS.ano} (CPE)`,
+      {x:0.6,y:0.25,w:12.1,h:0.9,align:'center',bold:true,fontSize:24,color:VERDE,fontFace:'Arial'});
+    const per = (DADOS.mi===1&&DADOS.mf===12)?'':`  ·  ${MES[DADOS.mi-1]}–${MES[DADOS.mf-1]}`;
+    // grid 4x2
+    const X0=0.75, Y0=1.35, CW=2.95, CH=2.55, GX=0.17, GY=0.25;
+    IND.forEach((i,idx)=>{
+      const col=idx%4, row=Math.floor(idx/4);
+      const x=X0+col*(CW+GX), y=Y0+row*(CH+GY);
+      const acc=somaAtivas(DADOS.val[i.c]), meta=somaAtivas(DADOS.met[i.c]);
+      const p=pctOf(acc,meta); const ok=(p!=null&&p>=0.90);
+      s.addShape(pptx.ShapeType.roundRect,{x,y,w:CW,h:CH,rectRadius:0.12,fill:{color:'FFFFFF'},line:{color:'D8D2C4',width:1},shadow:{type:'outer',blur:6,offset:2,color:'BBBBBB',opacity:.5}});
+      s.addShape(pptx.ShapeType.ellipse,{x:x+0.18,y:y+0.18,w:0.62,h:0.62,fill:{color:VERDE}});
+      s.addText(i.ic,{x:x+0.18,y:y+0.18,w:0.62,h:0.62,align:'center',valign:'middle',fontSize:20,color:'FFFFFF'});
+      s.addText(i.n,{x:x+0.9,y:y+0.16,w:CW-1.05,h:0.66,fontSize:9.5,bold:true,color:VERDE,fontFace:'Arial',valign:'middle'});
+      const yk=y+1.0;
+      s.addText('ACUMULADO',{x:x+0.18,y:yk,w:1.1,h:0.2,fontSize:7.5,bold:true,color:CINZA});
+      s.addText('META ANUAL',{x:x+1.1,y:yk,w:1.0,h:0.2,fontSize:7.5,bold:true,color:CINZA});
+      s.addText('% DA META',{x:x+2.0,y:yk,w:0.85,h:0.2,fontSize:7.5,bold:true,color:ok?VERDE2:VERM});
+      s.addText(fmt(acc),{x:x+0.18,y:yk+0.2,w:1.0,h:0.45,fontSize:19,bold:true,color:ESC});
+      s.addText(meta>0?fmt(meta):'—',{x:x+1.1,y:yk+0.24,w:0.9,h:0.4,fontSize:14,color:CINZA});
+      s.addShape(pptx.ShapeType.roundRect,{x:x+2.0,y:yk+0.2,w:0.77,h:0.42,rectRadius:0.07,fill:{color:p==null?'DDDDDD':(ok?VERDE2:VERM)}});
+      s.addText(p==null?'—':Math.round(p*100)+'%',{x:x+2.0,y:yk+0.2,w:0.77,h:0.42,align:'center',valign:'middle',fontSize:13,bold:true,color:'FFFFFF'});
+      // barra
+      const by=y+CH-0.3, bw=CW-0.36;
+      s.addShape(pptx.ShapeType.roundRect,{x:x+0.18,y:by,w:bw,h:0.14,rectRadius:0.07,fill:{color:'E4E0D6'}});
+      if(p!=null) s.addShape(pptx.ShapeType.roundRect,{x:x+0.18,y:by,w:Math.max(0.1,bw*Math.min(1,p)),h:0.14,rectRadius:0.07,fill:{color:ok?VERDE2:VERM}});
+    });
+    if(logo) s.addImage({data:logo,x:0.5,y:6.55,w:0.8,h:0.8});
+    if(bmamb) s.addImage({data:bmamb,x:12.1,y:6.55,w:0.8,h:0.8});
+    s.addText('Gestão de Desempenho Operacional',{x:1.4,y:6.95,w:4.5,h:0.3,fontSize:11,bold:true,color:VERDE});
+    const hoje=new Date().toLocaleDateString('pt-BR');
+    s.addText(`Extração realizada em ${hoje}${per?('  ·  Período:'+per):''}`,{x:1.4,y:6.68,w:5,h:0.25,fontSize:9,color:CINZA});
+    s.addText(`Fonte: BISP / BPM MAmb — GDO ${DADOS.ano}`,{x:7.3,y:6.95,w:4.7,h:0.3,align:'right',fontSize:10,color:CINZA});
+    // slide 2: comparativo por Cia
+    const s2=pptx.addSlide(); s2.background={color:CREME};
+    s2.addShape(pptx.ShapeType.rect,{x:0,y:0,w:0.28,h:7.5,fill:{color:VERDE}});
+    s2.addText(`COMPARATIVO POR CIA — GDO ${DADOS.ano}${per}`,{x:0.6,y:0.3,w:12.1,h:0.7,align:'center',bold:true,fontSize:22,color:VERDE});
+    const head=['Cia',...IND.map(i=>i.c)];
+    const rows=[head.map(t=>({text:t,options:{bold:true,color:'FFFFFF',fill:{color:VERDE},align:'center',fontSize:11}}))];
+    ciasAtivas().forEach((c,ri)=>{ rows.push([{text:ciaCurta(c),options:{bold:true,align:'left'}},
+      ...IND.map(i=>({text:fmt(DADOS.val[i.c][c]||0),options:{align:'center'}}))].map(cel=>({...cel,options:{...cel.options,fill:{color:ri%2?'FFFFFF':'ECE8DE'},fontSize:11,color:ESC}}))); });
+    rows.push([{text:'TOTAL',options:{bold:true,align:'left',color:'FFFFFF',fill:{color:VERDE2}}},
+      ...IND.map(i=>({text:fmt(somaAtivas(DADOS.val[i.c])),options:{align:'center',bold:true,color:'FFFFFF',fill:{color:VERDE2}}}))]);
+    s2.addTable(rows,{x:0.6,y:1.3,w:12.1,colW:[2.0,...IND.map(()=>1.44)],border:{type:'solid',color:'D8D2C4',pt:1},valign:'middle',rowH:0.5});
+    await pptx.writeFile({fileName:`GDO_${DADOS.ano}_${MES[DADOS.mi-1]}-${MES[DADOS.mf-1]}.pptx`});
+  }catch(e){ alert('Erro ao gerar PowerPoint: '+(e.message||e)); }
+  finally{ btn.disabled=false; btn.textContent=txt; }
 });
 
 // ───────── Editor de metas (admin) ─────────
@@ -255,8 +458,7 @@ document.getElementById('metas-cancel').addEventListener('click',()=>modal.class
 modal.addEventListener('click',e=>{ if(e.target===modal) modal.classList.remove('open'); });
 document.getElementById('metas-save').addEventListener('click',async function(){
   const btn=this; btn.disabled=true; btn.textContent='Salvando…';
-  const inputs=[...document.querySelectorAll('#metas-grid input')];
-  let n=0;
+  const inputs=[...document.querySelectorAll('#metas-grid input')]; let n=0;
   try{
     for(const el of inputs){
       const novo=el.value===''?null:Number(el.value);
@@ -277,6 +479,12 @@ document.getElementById('metas-save').addEventListener('click',async function(){
   const sel=document.getElementById('f-ano'); const anoAtual=new Date().getFullYear();
   for(let a=anoAtual; a>=anoAtual-2; a--){ const o=document.createElement('option'); o.value=a; o.textContent=a; sel.appendChild(o); }
   sel.value=anoAtual; sel.addEventListener('change',carregar);
+  const mi=document.getElementById('f-mi'), mf=document.getElementById('f-mf');
+  MES.forEach((m,k)=>{ mi.add(new Option(m,k+1)); mf.add(new Option(m,k+1)); });
+  mi.value=1; mf.value=12;
+  mi.addEventListener('change',()=>{ if(parseInt(mf.value)<parseInt(mi.value)) mf.value=mi.value; carregar(); });
+  mf.addEventListener('change',()=>{ if(parseInt(mf.value)<parseInt(mi.value)) mi.value=mf.value; carregar(); });
+  initMapa();
   carregar();
 })();
 </script>
