@@ -246,6 +246,7 @@ let DADOS=null;             // {rows:[{cia,pel,gp,indicador,valor}], met, di, df
 let CIAS=[];                // cias presentes (ordenadas)
 let CIASEL=new Set();       // cias ativas (filtro) — vazio = BPM MAMB (todas)
 let PELSEL='', GPSEL='';    // pelotão / grupamento ('' = todos)
+let REQ=0;                  // sequência de requisição (a mais nova vence)
 let SEL='IPR';              // indicador em foco (mapa/destaque)
 let MAP=null, LYR=null, GEO=null;
 const fmt = n => (Number(n)||0).toLocaleString('pt-BR');
@@ -257,11 +258,16 @@ function ciasAtivas(){ return CIASEL.size===0 ? CIAS.slice() : CIAS.filter(ativa
 async function carregar(){
   const di=document.getElementById('f-di').value, df=document.getElementById('f-df').value;
   if(!di||!df) return;
+  const seq=++REQ;                                   // esta é a requisição mais nova
+  const cardsEl=document.getElementById('cards'), pl=document.getElementById('periodo-line');
+  if(cardsEl) cardsEl.style.opacity='.4';            // feedback imediato de "carregando"
+  if(pl) pl.textContent='Carregando…';
   document.getElementById('matriz').innerHTML='<div class="loading">Carregando indicadores…</div>';
   try{
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_indicadores_v2`,{method:'POST',headers:H,
       body:JSON.stringify({p_token:sessao.token,p_data_ini:di,p_data_fim:df})});
     const j=await r.json();
+    if(seq!==REQ) return;                             // chegou tarde: outra seleção já venceu
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
     const rows=(j.linhas||[]).map(l=>({cia:l.cia,pel:l.pel,gp:l.gp,indicador:l.indicador,valor:Number(l.valor)||0}))
                              .filter(l=>ciaNum(l.cia)>0);
@@ -271,8 +277,11 @@ async function carregar(){
     DADOS={rows,met,di:j.data_ini,df:j.data_fim,ano:j.ano};
     montarCiaChips(); montarPelGp(); renderPeriodo(); render();
   }catch(e){
+    if(seq!==REQ) return;
     document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode a migration db/295 e carregue os dados (enviar_supabase.py).</span></div>';
     document.getElementById('cards').innerHTML='';
+  }finally{
+    if(seq===REQ && cardsEl) cardsEl.style.opacity='';
   }
 }
 // agregação respeitando os filtros de Cia/Pelotão/Grupamento
@@ -366,7 +375,7 @@ function montarPelGp(){
 }
 // período / atalhos de mês
 function anoRef(){ const df=document.getElementById('f-df').value; return df?parseInt(df.slice(0,4)):new Date().getFullYear(); }
-function setPeriodo(di,df){ document.getElementById('f-di').value=di; document.getElementById('f-df').value=df; carregar(); }
+function setPeriodo(di,df){ document.getElementById('f-di').value=di; document.getElementById('f-df').value=df; marcarMesAtivo(); carregar(); }
 function renderPeriodo(){
   marcarMesAtivo();
   const el=document.getElementById('periodo-line'); if(!el||!DADOS) return;
