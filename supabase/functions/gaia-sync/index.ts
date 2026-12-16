@@ -17,7 +17,7 @@
 
 const HOST    = Deno.env.get("GAIA_HOST") ?? "https://ecosistemas.meioambiente.mg.gov.br";
 const UNIDADE = Deno.env.get("GAIA_UNIDADE") ?? "221";               // 3ª Cia PM MAmb
-const UNIDADE_BPM = Deno.env.get("GAIA_UNIDADE_BPM") ?? "";          // BPM MAmb (7 Cias) — só p/ o comparativo da GDO (escopo "bpm")
+const UNIDADE_BPM = Deno.env.get("GAIA_UNIDADE_BPM") ?? "218";       // "PMMG" (topo) = todas as unidades ambientais → 7 Cias do BPM MAmb; o montar7Cias filtra só "N CIA PM MAMB". Escopo "bpm" da GDO. Override por secret se o id mudar.
 const SB      = Deno.env.get("SUPABASE_URL")!;
 const SRK     = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
