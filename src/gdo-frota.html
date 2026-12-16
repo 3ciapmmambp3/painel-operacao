@@ -51,6 +51,7 @@
     .ll-stem{stroke:var(--border-mid,#3a3a3a);stroke-width:2;}
     .ll-val{fill:var(--text-white);font-size:11px;font-weight:800;}
     .ll-cia{fill:var(--text-muted);font-size:11px;font-weight:700;}
+    .ll-v2{fill:var(--text-muted);font-size:8.5px;font-weight:700;}
 
     .muted{color:var(--text-muted);font-size:11.5px;line-height:1.55;}
     .foot-note{color:var(--text-muted);font-size:11.5px;line-height:1.55;margin-top:12px;padding-left:14px;position:relative;}
@@ -106,7 +107,7 @@
   <!-- ───────── Comparativo: onde investir ───────── -->
   <div class="card">
     <div class="sec">📊 Produção operacional por Companhia</div>
-    <div class="sec-sub">O que cada Cia produziu no ano, dividido por tipo: <b>🚔 Prisões</b> + <b>🧾 Autos de Infração</b> + <b>🎯 POE</b> (operações). Cias ordenadas da maior para a menor produção. A <b>eficiência por viatura</b> (produção ÷ frota) está na tabela abaixo.</div>
+    <div class="sec-sub">O que cada Cia produziu no ano, com as barras <b>lado a lado</b> por tipo: <b>🚔 Prisões</b> · <b>🧾 Autos de Infração</b> · <b>🎯 POE</b> (operações). Cias ordenadas da maior para a menor produção total. A <b>eficiência por viatura</b> (produção ÷ frota) está na tabela abaixo.</div>
     <div id="rank-invest"><div class="loading">Carregando produção…</div></div>
     <div class="legimp" id="legimp"></div>
   </div>
@@ -246,32 +247,28 @@ function renderComparativo(prodOk){
     +(semAutos? ' <span style="color:#e9b949">⚠️ Autos de Infração ainda sem dados das 7 Cias — gere o relatório do BPM no GAIA e rode “🏛️ Atualizar comparativo 7 Cias”.</span>' : '');
 }
 
-// Produção operacional por Cia (colunas empilhadas: Prisões + Autos + POE), ordenadas.
+// Produção operacional por Cia (barras agrupadas lado a lado: Prisões · Autos · POE), ordenadas.
 function colunas(el, linhas){
   const data=[...linhas].sort((a,b)=>b.prod-a.prod);
   const W=640, Hh=330, pL=46, pR=16, pT=26, pB=42;
-  const ymax=Math.max(1,...data.map(d=>d.prod))*1.18;
+  const ymax=Math.max(1,...data.flatMap(d=>[d.pris,d.autos,d.poe]))*1.18;
   const Y=v=>Hh-pB-(v/ymax)*(Hh-pT-pB);
   const base=Hh-pB, H0=Hh-pT-pB;
   const n=Math.max(1,data.length), step=(W-pL-pR)/n, X=i=>pL+step*(i+0.5);
-  const bw=Math.min(58, step*0.62);
+  const gW=Math.min(72, step*0.78), gap=2, bw=(gW-2*gap)/3;   // 3 barras por Cia
   let grid='', yl='';
   for(let i=0;i<=4;i++){ const vv=ymax*i/4, yy=Y(vv);
     grid+=`<line class="sc-grid" x1="${pL}" y1="${yy.toFixed(1)}" x2="${W-pR}" y2="${yy.toFixed(1)}"></line>`;
     yl+=`<text class="sc-ax" x="${pL-6}" y="${(yy+3).toFixed(1)}" text-anchor="end">${fmt(Math.round(vv))}</text>`; }
   const marks=data.map((d,i)=>{
-    const cx=X(i), x0=cx-bw/2; let yTop=base, segs='';
-    PRODCOMP.forEach(c=>{
-      const val=d[c.key]||0; if(val<=0) return;
-      const hh=(val/ymax)*H0; const yy=yTop-hh;
-      const gap=(hh>3?2:0);                         // folga de 2px entre segmentos
-      segs+=`<rect x="${x0.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,hh-gap).toFixed(1)}" fill="${c.cor}"><title>${d.cia}ª Cia — ${c.lab}: ${fmt(val)}</title></rect>`;
-      yTop=yy;
-    });
-    const tit=`${d.cia}ª Cia — produção ${fmt(d.prod)} (🚔 ${fmt(d.pris)} · 🧾 ${fmt(d.autos)} · 🎯 ${fmt(d.poe)})`;
-    return `<g><title>${tit}</title>${segs}`
-      +`<text class="ll-val" x="${cx.toFixed(1)}" y="${(Y(d.prod)-6).toFixed(1)}" text-anchor="middle">${fmt(d.prod)}</text>`
-      +`<text class="ll-cia" x="${cx.toFixed(1)}" y="${(base+16).toFixed(1)}" text-anchor="middle">${d.cia}ª</text></g>`;
+    const gx=X(i)-gW/2;
+    const bars=PRODCOMP.map((c,j)=>{
+      const val=d[c.key]||0, hh=(val/ymax)*H0, yy=base-hh, x0=gx+j*(bw+gap);
+      const vlab=val>0?`<text class="ll-v2" x="${(x0+bw/2).toFixed(1)}" y="${(yy-3).toFixed(1)}" text-anchor="middle">${fmt(val)}</text>`:'';
+      return `<rect x="${x0.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,hh).toFixed(1)}" rx="2" fill="${c.cor}"><title>${d.cia}ª Cia — ${c.lab}: ${fmt(val)}</title></rect>${vlab}`;
+    }).join('');
+    return `<g>${bars}`
+      +`<text class="ll-cia" x="${X(i).toFixed(1)}" y="${(base+16).toFixed(1)}" text-anchor="middle">${d.cia}ª</text></g>`;
   }).join('');
   const axt=`<text class="sc-axt" transform="translate(12,${((pT+(Hh-pB))/2).toFixed(0)}) rotate(-90)" text-anchor="middle">Produção (nº) →</text>`;
   el.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}" class="scatter">${grid}${yl}${axt}${marks}</svg>`;
