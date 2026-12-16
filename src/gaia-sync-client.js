@@ -339,6 +339,23 @@
       : '<button onclick="GaiaSync._close()">Fechar</button>';
   }
 
+  // Quebra [de,ate] (YYYY-MM-DD) em blocos mensais, com os limites preservados.
+  // O relatório do BPM inteiro (PMMG) no ano todo é grande demais p/ o GAIA gerar
+  // de uma vez — mês a mês cabe. Upsert por num_ato_fisc → juntar os meses é seguro.
+  function _mesesEntre(de, ate){
+    const out=[]; let y=+de.slice(0,4), m=+de.slice(5,7);
+    const ya=+ate.slice(0,4), ma=+ate.slice(5,7);
+    while(y<ya || (y===ya && m<=ma)){
+      const mm=String(m).padStart(2,'0');
+      const ini=`${y}-${mm}-01`;
+      const ultimo=new Date(y, m, 0).getDate();   // último dia do mês
+      const fim=`${y}-${mm}-${String(ultimo).padStart(2,'0')}`;
+      out.push({ ini: (ini<de?de:ini), fim: (fim>ate?ate:fim) });
+      m++; if(m>12){ m=1; y++; }
+    }
+    return out.length?out:[{ini:de,fim:ate}];
+  }
+
   // Puxa o xlsx do servidor por escopo ('bpm' = 7 Cias; '' = 3ª Cia) e devolve o ArrayBuffer.
   async function _baixarEscopo(escopo, de, ate, onProg){
     let r=await _post('sincronizar', {escopo, de, ate});
@@ -381,12 +398,23 @@
       // Comparativo 7 Cias (GDO) — SEGUNDO relatório, escopo BPM inteiro. Caminho
       // SEPARADO (gdo_fisc_cia); não altera as abas da 3ª Cia. Tolerante: falha aqui
       // (ex.: GAIA_UNIDADE_BPM não configurada) não derruba o update da 3ª Cia.
+      // O relatório do BPM inteiro é grande → gera MÊS A MÊS (o GAIA recusa o ano
+      // todo). Upsert por num_ato_fisc, então juntar os meses é seguro. Um mês com
+      // erro não derruba os demais.
       try{
         _busy(true);
-        _msg(base+'<br>🏛️ Gerando o relatório do BPM inteiro (7 Cias) no GAIA…');
-        const bufBPM=await _baixarEscopo('bpm', _pend.de, _pend.ate, s=>_msg(base+'<br>🏛️ Gerando no GAIA… ('+_e(s)+')'));
-        const r7=await atualizar7Cias(bufBPM, t=>_msg(base+'<br>'+_e(t)));
-        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${r7.ins||0} novos, ${r7.upd||0} atualizados (${r7.total||0} atos).`);
+        const meses=_mesesEntre(_pend.de, _pend.ate);
+        let nIns=0,nUpd=0,tot=0,erros=0;
+        for(let i=0;i<meses.length;i++){
+          const mm=meses[i], rot=mm.ini.slice(0,7), pos=`${i+1}/${meses.length}`;
+          try{
+            _msg(base+`<br>🏛️ Comparativo 7 Cias — gerando ${rot} (${pos}) no GAIA…`);
+            const bufBPM=await _baixarEscopo('bpm', mm.ini, mm.fim, s=>_msg(base+`<br>🏛️ ${rot} (${pos}) — gerando no GAIA… (${_e(s)})`));
+            const r7=await atualizar7Cias(bufBPM, t=>_msg(base+`<br>🏛️ ${rot} (${pos}) — ${_e(t)}`));
+            nIns+=r7.ins||0; nUpd+=r7.upd||0; tot+=r7.total||0;
+          }catch(em){ erros++; }
+        }
+        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${nIns} novos, ${nUpd} atualizados (${tot} atos${erros?`; ${erros} mês(es) com erro`:''}).`);
       }catch(e7){ _msg(base+'<br>⚠️ Comparativo 7 Cias não atualizado: '+_e(e7&&e7.message||e7)); }
       finally{ _busy(false); }
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
