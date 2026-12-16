@@ -105,8 +105,8 @@
 
   <!-- ───────── Comparativo: onde investir ───────── -->
   <div class="card">
-    <div class="sec">📊 Produção por viatura — ranking das Companhias</div>
-    <div class="sec-sub"><b>Produção ÷ frota</b> de cada Cia, da maior para a menor. A linha tracejada é a <b>média do BPM MAmb</b>: quem fica <b>acima dela</b> produz mais por viatura do que a média do batalhão → cada viatura está rendendo mais, <b>prioridade de reforço de frota</b>.</div>
+    <div class="sec">📊 Produção operacional por Companhia</div>
+    <div class="sec-sub">O que cada Cia produziu no ano, dividido por tipo: <b>🚔 Prisões</b> + <b>🧾 Autos de Infração</b> + <b>🎯 POE</b> (operações). Cias ordenadas da maior para a menor produção. A <b>eficiência por viatura</b> (produção ÷ frota) está na tabela abaixo.</div>
     <div id="rank-invest"><div class="loading">Carregando produção…</div></div>
     <div class="legimp" id="legimp"></div>
   </div>
@@ -194,6 +194,12 @@ async function carregarProducao(){
 }
 
 // ───────── comparativo ─────────
+// Partes que compõem a "produção" operacional (cores distintas e colorblind-safe).
+const PRODCOMP=[
+  {key:'pris',  lab:'🚔 Prisões',          cor:'#4e79a7'},
+  {key:'autos', lab:'🧾 Autos de Infração', cor:'#f28e2b'},
+  {key:'poe',   lab:'🎯 POE (operações)',   cor:'#59a14f'}
+];
 function renderComparativo(prodOk){
   const temProd=Object.keys(PROD).length>0;
   const linhas=FROTA.map(r=>{
@@ -211,8 +217,7 @@ function renderComparativo(prodOk){
   } else {
     colunas(el, linhas);
     document.getElementById('legimp').innerHTML=
-      '<span><span class="dotp" style="background:var(--gold)"></span>linha tracejada = média do BPM MAmb</span>'
-      +'<span>🔼 acima da média (contorno dourado) = prioridade de reforço de frota</span>';
+      PRODCOMP.map(c=>`<span><span class="dotp" style="background:${c.cor}"></span>${c.lab}</span>`).join('');
   }
   // Quadro comparativo (tabela) com a quebra da produção
   const _d=(v)=> temProd? dec(v,1) : '—';
@@ -241,34 +246,35 @@ function renderComparativo(prodOk){
     +(semAutos? ' <span style="color:#e9b949">⚠️ Autos de Infração ainda sem dados das 7 Cias — gere o relatório do BPM no GAIA e rode “🏛️ Atualizar comparativo 7 Cias”.</span>' : '');
 }
 
-// Ranking de produção por viatura por Cia (colunas verticais) + linha da média do BPM.
+// Produção operacional por Cia (colunas empilhadas: Prisões + Autos + POE), ordenadas.
 function colunas(el, linhas){
-  const data=[...linhas].sort((a,b)=>b.pvp-a.pvp);
-  const W=640, Hh=320, pL=44, pR=16, pT=24, pB=42;
-  const ymax=Math.max(1,...data.map(d=>d.pvp))*1.20;
-  const totP=data.reduce((s,d)=>s+d.prod,0), totF=data.reduce((s,d)=>s+d.frota,0);
-  const media=totF?totP/totF:0;
+  const data=[...linhas].sort((a,b)=>b.prod-a.prod);
+  const W=640, Hh=330, pL=46, pR=16, pT=26, pB=42;
+  const ymax=Math.max(1,...data.map(d=>d.prod))*1.18;
   const Y=v=>Hh-pB-(v/ymax)*(Hh-pT-pB);
-  const base=Hh-pB;
+  const base=Hh-pB, H0=Hh-pT-pB;
   const n=Math.max(1,data.length), step=(W-pL-pR)/n, X=i=>pL+step*(i+0.5);
-  const bw=Math.min(56, step*0.60);
+  const bw=Math.min(58, step*0.62);
   let grid='', yl='';
   for(let i=0;i<=4;i++){ const vv=ymax*i/4, yy=Y(vv);
     grid+=`<line class="sc-grid" x1="${pL}" y1="${yy.toFixed(1)}" x2="${W-pR}" y2="${yy.toFixed(1)}"></line>`;
-    yl+=`<text class="sc-ax" x="${pL-6}" y="${(yy+3).toFixed(1)}" text-anchor="end">${dec(vv,1)}</text>`; }
-  const ym=Y(media);
-  const ref=`<line class="ll-ref" x1="${pL}" y1="${ym.toFixed(1)}" x2="${W-pR}" y2="${ym.toFixed(1)}"></line>`
-    +`<text class="ll-reft" x="${(W-pR).toFixed(1)}" y="${(ym-6).toFixed(1)}" text-anchor="end">média BPM ${dec(media,1)}</text>`;
+    yl+=`<text class="sc-ax" x="${pL-6}" y="${(yy+3).toFixed(1)}" text-anchor="end">${fmt(Math.round(vv))}</text>`; }
   const marks=data.map((d,i)=>{
-    const cx=X(i), top=Y(d.pvp), acima=d.pvp>=media, h=Math.max(1,base-top), x0=cx-bw/2;
-    return `<g><title>${d.cia}ª Cia — ${dec(d.pvp,1)} por viatura (produção ${fmt(d.prod)} ÷ ${d.frota} VP)${acima?' · acima da média':''}</title>`
-      +`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${CIA_COR[d.cia]}" `
-      +`${acima?'stroke="#f2d06b" stroke-width="2.5"':'stroke="#0d0d0d" stroke-width="1"'}></rect>`
-      +`<text class="ll-val" x="${cx.toFixed(1)}" y="${(top-6).toFixed(1)}" text-anchor="middle">${dec(d.pvp,1)}</text>`
+    const cx=X(i), x0=cx-bw/2; let yTop=base, segs='';
+    PRODCOMP.forEach(c=>{
+      const val=d[c.key]||0; if(val<=0) return;
+      const hh=(val/ymax)*H0; const yy=yTop-hh;
+      const gap=(hh>3?2:0);                         // folga de 2px entre segmentos
+      segs+=`<rect x="${x0.toFixed(1)}" y="${yy.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,hh-gap).toFixed(1)}" fill="${c.cor}"><title>${d.cia}ª Cia — ${c.lab}: ${fmt(val)}</title></rect>`;
+      yTop=yy;
+    });
+    const tit=`${d.cia}ª Cia — produção ${fmt(d.prod)} (🚔 ${fmt(d.pris)} · 🧾 ${fmt(d.autos)} · 🎯 ${fmt(d.poe)})`;
+    return `<g><title>${tit}</title>${segs}`
+      +`<text class="ll-val" x="${cx.toFixed(1)}" y="${(Y(d.prod)-6).toFixed(1)}" text-anchor="middle">${fmt(d.prod)}</text>`
       +`<text class="ll-cia" x="${cx.toFixed(1)}" y="${(base+16).toFixed(1)}" text-anchor="middle">${d.cia}ª</text></g>`;
   }).join('');
-  const axt=`<text class="sc-axt" transform="translate(12,${((pT+(Hh-pB))/2).toFixed(0)}) rotate(-90)" text-anchor="middle">Produção por viatura →</text>`;
-  el.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}" class="scatter">${grid}${ref}${yl}${axt}${marks}</svg>`;
+  const axt=`<text class="sc-axt" transform="translate(12,${((pT+(Hh-pB))/2).toFixed(0)}) rotate(-90)" text-anchor="middle">Produção (nº) →</text>`;
+  el.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}" class="scatter">${grid}${yl}${axt}${marks}</svg>`;
 }
 
 // ───────── init ─────────
