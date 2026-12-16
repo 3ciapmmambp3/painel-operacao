@@ -99,17 +99,24 @@ async function gaiaLoginCached(matricula: string, cpf: string, senha: string): P
 }
 function gaiaH(token: string) { return { Authorization: `Bearer ${token}`, Accept: "application/json" }; }
 const REL = `${HOST}/fisc/atofiscalizacao/relatorio`;
-function filtroQS(de: string, ate: string, unidade: string): string {
+function filtroQS(de: string, ate: string, unidade: string, light: boolean): string {
+  // light = só as abas que o comparativo das 7 Cias usa (deixa o relatório muito
+  // menor → períodos maiores geram sem o GAIA recusar). As telas da 3ª Cia usam
+  // o relatório completo (light=false).
+  const abas = light
+    ? `&abaAtoFiscalizacao=true&abaTipoDeDemanda=true&abaAtividade=true&abaAutoDeInfracao=true&abaAnexos=true`
+      + `&abaAutoNotificacao=false&abaCientificacao=false&abaEquipe=false&abaEnvolvidos=false&abaAutoDeFiscalizacao=false&abaBensApreendidos=false`
+    : `&abaAtoFiscalizacao=true&abaAutoNotificacao=true&abaTipoDeDemanda=true&abaCientificacao=true`
+      + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=true`
+      + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=true`;   // aba Anexo = REDS (NUMERACAO_DOCUMENTO)
   return `idUnidadeResponsavel=${encodeURIComponent(unidade)}`
     + `&agenda=${encodeURIComponent('{"azul":false,"marron":false,"verdeFauna":false,"verdeFlora":false}')}`
     + `&bioma=${encodeURIComponent('{"caatinga":false,"cerrado":false,"mataAtlantica":false}')}`
     + `&dataPeriodoInicial=${de}&dataPeriodoFinal=${ate}`
-    + `&abaAtoFiscalizacao=true&abaAutoNotificacao=true&abaTipoDeDemanda=true&abaCientificacao=true`
-    + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=true`
-    + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=true`;   // aba Anexo = REDS (NUMERACAO_DOCUMENTO) — necessária p/ numero_reds
+    + abas;
 }
-async function solicitar(token: string, de: string, ate: string, unidade: string): Promise<string> {
-  const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate, unidade)}`, { method: "POST", headers: gaiaH(token) });
+async function solicitar(token: string, de: string, ate: string, unidade: string, light: boolean): Promise<string> {
+  const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate, unidade, light)}`, { method: "POST", headers: gaiaH(token) });
   const t = await r.text();
   if (r.status !== 202 && !r.ok) { if (r.status === 401 || r.status === 403) _clearTok(); throw new Error(`solicitar HTTP ${r.status}: ${t.slice(0, 120)}`); }
   const m = t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -190,11 +197,12 @@ Deno.serve(async (req) => {
       const escopo = String(body?.escopo || "");
       const unidade = escopo === "bpm" ? UNIDADE_BPM : UNIDADE;
       if (escopo === "bpm" && !unidade) return json(400, { erro: "GAIA_UNIDADE_BPM não configurada na função (defina o id da unidade BPM MAmb)." });
+      const light = escopo === "bpm";   // relatório enxuto p/ o comparativo das 7 Cias
       let ticket = String(body?.ticket || "");
       if (acao === "sincronizar" && !ticket) {
         const de = validaData(body?.de, `${hojeBRT().slice(0, 4)}-01-01`);
         const ate = validaData(body?.ate, hojeBRT());
-        ticket = await solicitar(tk, de, ate, unidade);
+        ticket = await solicitar(tk, de, ate, unidade, light);
       }
       if (!ticket) return json(400, { erro: "ticket ausente." });
 

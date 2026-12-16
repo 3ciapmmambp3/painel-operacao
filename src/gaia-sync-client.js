@@ -473,13 +473,76 @@
     return res;
   }
 
+  // ── 7 Cias via SERVIDOR (robô próprio): escopo BPM leve + divisão adaptativa ──
+  // Tenta o período inteiro; se o GAIA recusar por tamanho/tempo, divide ao meio e
+  // repete só os pedaços — o mínimo de gerações possível. Caminho separado da 3ª Cia.
+  async function _baixarEscopo(escopo, de, ate, onProg){
+    let r=await _post('sincronizar', {escopo, de, ate});
+    if(r.http===428 || (r.j&&r.j.precisaCadastrar)) throw new Error('Cadastre seu acesso do GAIA (na tela da 3ª Cia) antes.');
+    if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
+    let tent=0; const ticket=r.j.ticket;
+    while(r.j.pronto===false && tent<45){
+      tent++; if(onProg) onProg(r.j.status||'processando');
+      await new Promise(s=>setTimeout(s,4000));
+      r=await _post('baixar', {escopo, ticket});
+      if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
+    }
+    if(!r.j.xlsxBase64) throw new Error('não ficou pronto a tempo.');
+    const bin=atob(r.j.xlsxBase64); const b=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) b[i]=bin.charCodeAt(i);
+    return b.buffer;
+  }
+  function _diffDias(a,b){ return Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000); }
+  function _addDia(d,n){ const t=new Date(d+'T00:00:00'); t.setDate(t.getDate()+n); return t.toISOString().slice(0,10); }
+  function _meioData(a,b){ return _addDia(a, Math.floor(_diffDias(a,b)/2)); }
+  var _pend7=null;
+  function _telaPeriodo7(){
+    var ano=new Date().getFullYear();
+    var hoje=new Date(Date.now()-3*3600*1000).toISOString().slice(0,10);
+    _open('<h3>🏛️ Puxar 7 Cias do GAIA</h3><div class="sub">Gera no servidor o relatório do <b>BPM inteiro</b> (só as abas do comparativo) e grava o resumo das 7 Cias. <b>Não altera</b> os autos da 3ª Cia. Se o período for grande, ele <b>divide sozinho</b>.</div>'
+      +'<label>De</label><input id="g7-de" type="date" value="'+ano+'-01-01">'
+      +'<label>Até</label><input id="g7-ate" type="date" value="'+hoje+'">'
+      +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._ir7()">Puxar</button></div>');
+  }
+  function _ir7(){
+    var de=document.getElementById('g7-de').value, ate=document.getElementById('g7-ate').value;
+    if(!de||!ate){ _msg('Informe o período.'); return; }
+    if(de>ate){ _msg('A data inicial não pode ser maior que a final.'); return; }
+    _executar7(de,ate);
+  }
+  async function _executar7(de, ate){
+    _open('<h3>🏛️ Puxar 7 Cias do GAIA</h3><div class="sub">Gerando no servidor — pode demorar; se o período for grande ele divide sozinho.</div><div id="gsync-msg">Iniciando…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
+    _busy(true);
+    const fila=[{de:de,ate:ate}]; let nIns=0,nUpd=0,tot=0,blocos=0; const falhas=[];
+    try{
+      while(fila.length){
+        const it=fila.shift(); const d1=it.de, a1=it.ate, rot=(d1===a1)?d1:(d1+'…'+a1);
+        try{
+          _msg(`🏛️ Gerando ${rot} no GAIA…`+(tot?` · parcial ${tot} atos`:''));
+          const buf=await _baixarEscopo('bpm', d1, a1, s=>_msg(`🏛️ ${rot} — gerando no GAIA… (${_e(s)})`+(tot?` · parcial ${tot}`:'')));
+          const r7=await atualizar7Cias(buf, t=>_msg(`🏛️ ${rot} — ${_e(t)}`));
+          nIns+=r7.ins||0; nUpd+=r7.upd||0; tot+=r7.total||0; blocos++;
+        }catch(e){
+          const msg=String(e&&e.message||e);
+          const tamanho=/per[ií]odo menor|retornou ERRO|ficou pronto|413|500|502|504/i.test(msg);
+          if(tamanho && _diffDias(d1,a1)>8){ const mid=_meioData(d1,a1); fila.unshift({de:_addDia(mid,1),ate:a1}); fila.unshift({de:d1,ate:mid}); }
+          else { falhas.push(rot); }
+        }
+      }
+      _busy(false);
+      _msg(`✅ <b>7 Cias atualizadas!</b> ${nIns} novos, ${nUpd} atualizados (${tot} atos em ${blocos} bloco(s)${falhas.length?`; falhas: ${_e(falhas.join(', '))}`:''}).`);
+      try{ if(_pend7&&_pend7.onOk) _pend7.onOk({ins:nIns,upd:nUpd,total:tot}); }catch(e){}
+    }catch(e){ _busy(false); _msg('❌ '+_e(e&&e.message||e)); }
+  }
+
   window.GaiaSync = {
     atualizar: function(opts){ _telaPeriodo(opts||{}); },
+    atualizar7CiasServidor: function(opts){ _pend7=opts||{}; _telaPeriodo7(); },   // robô próprio das 7 Cias
     cadastrar: function(opts){ _pend=opts||{}; _telaCadastro('', 'novo'); },
     // Atualizar/corrigir a credencial já cadastrada (senha mudou no GAIA ou errou no 1º acesso).
     alterarCredencial: function(opts){ if(opts) _pend=opts; _telaCadastro('', 'editar'); },
     importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos (3ª Cia)
     montar7Cias, atualizar7Cias,     // comparativo 7 Cias (BPM MAmb) → grava gdo_fisc_cia (separado)
-    _salvar, _irPeriodo, _irAtualizar, _toggleSenha, _close
+    _salvar, _irPeriodo, _irAtualizar, _ir7, _toggleSenha, _close
   };
 })();

@@ -185,10 +185,14 @@
   <div class="notice">Exporte do GAIA o <b>relatório unificado (.xlsx)</b> e selecione aqui. O painel filtra só os atos com <b>militares da 3ª Cia</b> (casando pelo nome com o efetivo) e grava. Reimportar é seguro — atualiza por <b>Nº do AI</b>.</div>
   <div class="fld"><label>Arquivo (.xlsx)</label><input type="file" id="imp-file" accept=".xlsx,.xls"></div>
   <div id="impSt"></div>
-  <div id="imp7" data-gest style="margin-top:14px;border-top:1px dashed var(--border-mid,#3a3a3a);padding-top:12px">
-    <div class="notice">🏛️ <b>Comparativo das 7 Cias (BPM MAmb)</b> — para a GDO; caminho <b>separado</b> e <b>independente</b> do 🔄 Atualizar do GAIA da 3ª Cia (não o deixa mais lento). Gera um resumo <b>sem dados pessoais</b>, atribuindo a Cia por quem fez o ato.<br>
-    <b>Como atualizar:</b> no GAIA, gere o relatório com <b>Unidade Responsável = PMMG</b> e, de preferência, marcando <b>só</b> as abas <b>Ato de Fiscalização, Auto de Infração, Atividade, Tipo de Demanda e Anexo</b> (o arquivo fica bem menor e o <b>ano inteiro</b> costuma gerar de uma vez). Baixe o <b>.xlsx</b>, selecione no campo <b>Arquivo</b> acima e clique abaixo.</div>
-    <button class="btn" id="btn7" onclick="atualizar7CiasUI()">🏛️ Importar comparativo das 7 Cias (arquivo do GAIA)</button>
+  <div id="imp7" data-gest7 style="margin-top:14px;border-top:1px dashed var(--border-mid,#3a3a3a);padding-top:12px">
+    <div class="notice">🏛️ <b>Comparativo das 7 Cias (BPM MAmb)</b> — para a GDO; caminho <b>separado</b> e <b>independente</b> do 🔄 Atualizar do GAIA da 3ª Cia (não o deixa mais lento). Gera um resumo <b>sem dados pessoais</b>, atribuindo a Cia por quem fez o ato. <i>Só Aux P3, Cmt de Cia e Admin Geral.</i><br>
+    <b>Opção 1 — automático (recomendado):</b> o painel gera no servidor o relatório do <b>BPM inteiro</b> (só as abas do comparativo) e, se o período for grande, <b>divide sozinho</b>. É só escolher o período.<br>
+    <b>Opção 2 — por arquivo:</b> no GAIA, gere o relatório com <b>Unidade = PMMG</b> (de preferência só as abas Ato de Fiscalização, Auto de Infração, Atividade, Tipo de Demanda e Anexo), baixe o <b>.xlsx</b>, selecione no campo <b>Arquivo</b> acima e clique em “Importar arquivo”.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn gold" id="btn7srv" onclick="GaiaSync.atualizar7CiasServidor({onOk:()=>carregar&&carregar()})">🏛️ Puxar 7 Cias do GAIA (servidor)</button>
+      <button class="btn" id="btn7" onclick="atualizar7CiasUI()">📁 Importar arquivo (7 Cias)</button>
+    </div>
     <div id="imp7St" style="font-size:12.5px;margin-top:8px;color:var(--text-muted);white-space:pre-line;line-height:1.5"></div>
   </div>
   <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
@@ -232,6 +236,8 @@ const sessao = (typeof sessaoLer==='function') ? sessaoLer() : null;
 if(!sessao) location.href='index.html';
 const H = { apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' };
 function podeGaia(s){ if(!s) return false; const f=(s.funcao||'').toLowerCase(); return s.nivel_acesso==='admin_geral' || /srai/.test(f) || (/(cmt|comandante)/.test(f) && /\bcia\b/.test(f)); }
+// Atualizar o comparativo das 7 Cias: SÓ Aux P3, Cmt de Cia e Admin Geral (mais estrito que podeGaia).
+function pode7Cias(s){ if(!s) return false; const f=(s.funcao||'').toLowerCase(); return s.nivel_acesso==='admin_geral' || /(^|[^a-z])p3([^a-z]|$)/.test(f) || (/(cmt|comandante)/.test(f) && /(cia|companhia)/.test(f)); }
 
 let DADOS=[], EFETIVO=[], _debT=null, PAGINA=1; const POR_PAG=20;
 const _e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -272,6 +278,7 @@ function _dBR(d){ if(!d) return '—'; const p=String(d).slice(0,10).split('-');
 async function boot(){
   document.getElementById('app').style.display='';   // todos veem (leitura)
   if(!podeGaia(sessao)){ document.querySelectorAll('[data-gest]').forEach(el=>el.style.display='none'); }  // sem botões de alterar
+  if(!pode7Cias(sessao)){ document.querySelectorAll('[data-gest7]').forEach(el=>el.style.display='none'); }  // 7 Cias: só Aux P3/Cmt Cia/Admin
   await carregarUfemg();
   // grupamentos
   const selG=document.getElementById('f-grup'), selTG=document.getElementById('t-grup');
@@ -597,7 +604,7 @@ async function processarImport(){
 //    (resumo sem dados pessoais). NÃO roda junto com o import/robô da 3ª Cia. ──
 let _bufBPM=null;
 async function atualizar7CiasUI(){
-  if(!podeGaia(sessao)){ toast('Sem permissão.',true); return; }
+  if(!pode7Cias(sessao)){ toast('Sem permissão — só Aux P3, Cmt de Cia ou Admin Geral.',true); return; }
   const st=document.getElementById('imp7St'), btn=document.getElementById('btn7');
   let buf=_bufBPM;
   const f=document.getElementById('imp-file').files[0];
