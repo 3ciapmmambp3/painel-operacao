@@ -91,7 +91,7 @@
     <a class="btn-outline" href="gdo.html" style="text-decoration:none;align-self:center;">← Painel GDO</a>
     <div>
       <h2>📉 Monitoramento GDO Criminal — BPM MAmb</h2>
-      <p>Indicadores de criminalidade (quanto menor, melhor) · taxa por 100 mil hab. · só zona rural · fonte CGA/SIGOp</p>
+      <p>Indicadores de criminalidade (quanto menor, melhor) · taxa por 100 mil hab. · só zona rural · fonte REDS (BISP)</p>
     </div>
   </div>
 
@@ -171,22 +171,18 @@ function mesesSel(){ return MESSEL.size? [...MESSEL].sort((a,b)=>a-b) : [1,2,3,4
 async function carregarTudo(){
   try{
     // metas (7 Cias) + vínculo município→Cia + crimes
-    const [metas, vw] = await Promise.all([
-      fetch(`${SB}/gdo_especializada_metas?ano=eq.${new Date().getFullYear()}&select=*`,{headers:H}).then(r=>r.json()),
-      fetch(`${SB}/vw_municipio_grupamento?select=municipio_upper,cia`,{headers:{...H,'Range':'0-5000'}}).then(r=>r.json()),
-    ]);
+    const ANO=new Date().getFullYear();
+    const metas = await fetch(`${SB}/gdo_especializada_metas?ano=eq.${ANO}&select=*`,{headers:H}).then(r=>r.json());
     META={}; (metas||[]).forEach(m=>{ META[m.cia+'-'+m.indicador]=m; });
-    const munCia={};
-    (vw||[]).forEach(v=>{ const cn=(String(v.cia).match(/(\d+)/)||[])[1]; if(cn){ munCia[norm(v.municipio_upper)]=+cn; CIAS_COM_DADOS.add(+cn); } });
 
-    // bd_crimes paginado
-    const campos='select=numero_reds,municipio,descricao_localizacao,mes_numerico,fora_base_cga,'+
+    // bd_crimes_mamb (7 Cias) paginado — a Cia já vem pronta na coluna cia_mamb
+    const campos='select=cia_mamb,descricao_localizacao,mes_numerico,fora_base_cga,'+
       'imv_total,imv_b01121,imv_b01129,imv_b01148,imv_b02001,imv_c01157,imv_b01504,'+
       'icvpe_total,icvpe_b01121,icvpe_b01121_militar,icvpe_b02001,icvpe_b01148,icvpe_b01504,'+
       'icvpa_total,icvpa_c01157,icvpa_c01158,icvpa_c01159,ifzr&order=id';
     let rows=[], off=0;
     while(true){
-      const page=await fetch(`${SB}/bd_crimes?${campos}&limit=1000&offset=${off}`,{headers:H}).then(r=>r.json());
+      const page=await fetch(`${SB}/bd_crimes_mamb?${campos}&ano_fato=eq.${ANO}&descricao_localizacao=ilike.*RURAL*&limit=1000&offset=${off}`,{headers:H}).then(r=>r.json());
       if(!Array.isArray(page)) break;
       rows=rows.concat(page);
       if(page.length<1000) break;
@@ -199,21 +195,25 @@ async function carregarTudo(){
        'icvpe_total','icvpe_b01121','icvpe_b01121_militar','icvpe_b02001','icvpe_b01148','icvpe_b01504',
        'icvpa_total','icvpa_c01157','icvpa_c01158','icvpa_c01159','ifzr'].forEach(k=>vals[k]=int(r[k]));
       return {
-        cia: munCia[norm(r.municipio)]||0,
+        cia: int(r.cia_mamb),
         rural: norm(r.descricao_localizacao).includes('RURAL'),
         fora: foraTrue(r.fora_base_cga),
         mes: int(r.mes_numerico),
         vals,
       };
     }).filter(c=>c.cia>0);
+    CRIMES.forEach(c=>CIAS_COM_DADOS.add(c.cia));
 
     // default: último mês com dados
     if(!MESSEL.size){ const ms=CRIMES.filter(c=>c.rural&&!c.fora).map(c=>c.mes).filter(Boolean); if(ms.length) MESSEL.add(Math.max(...ms)); }
 
     montarIndSeg(); montarMesChips(); render();
+    const nComDados=CIAS_COM_DADOS.size;
     document.getElementById('aviso-dados').innerHTML =
-      '⚠️ <b>Dados de crime importados apenas para a 3ª Cia (Governador Valadares).</b> '+
-      'Meta e População das demais Cias são reais; as colunas de crime aparecem como <i>pendente</i> até a importação dos dados das outras Cias (export CGA/SIGOp).';
+      '✅ <b>Dados de crime das 7 Cias</b> (extração BISP/REDS · zona rural · '+ANO+'). '+
+      'Metas e população por Cia conforme cadastro. '+
+      '<i>Obs.: números brutos do REDS — podem diferir levemente dos consolidados do CGA.</i>'+
+      (nComDados<7? ' <b>Apenas '+nComDados+' Cia(s) com dados.</b>':'');
   }catch(e){
     document.getElementById('tabela').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'</div>';
   }
@@ -291,8 +291,8 @@ function render(){
   document.getElementById('tab-rodape').innerHTML=
     'Taxa = TOTAL ÷ População × 100.000 hab. · Meta = meta mensal da taxa (soma dos meses selecionados) · Var% = (Taxa − Meta) ÷ Meta · '+
     'Farol: 🟢 ≤ meta · 🟡 até +10% · 🔴 acima de +10%. '+
-    (tot.nComDados<7? `<b>TOTAL considera apenas ${tot.nComDados} Cia(s) com dados importados.</b> `:'')+
-    'Colunas PLR e Tendência (SIGOp) entram junto com a importação das demais Cias.';
+    (tot.nComDados<7? `<b>TOTAL considera apenas ${tot.nComDados} Cia(s) com dados.</b> `:'')+
+    'Fonte: REDS (BISP) — extração estadual, zona rural.';
 
   renderGrafico();
 }
