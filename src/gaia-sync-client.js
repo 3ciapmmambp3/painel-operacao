@@ -339,6 +339,22 @@
       : '<button onclick="GaiaSync._close()">Fechar</button>';
   }
 
+  // Puxa o xlsx do servidor por escopo ('bpm' = 7 Cias; '' = 3ª Cia) e devolve o ArrayBuffer.
+  async function _baixarEscopo(escopo, de, ate, onProg){
+    let r=await _post('sincronizar', {escopo, de, ate});
+    if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
+    let tent=0; const ticket=r.j.ticket;
+    while(r.j.pronto===false && tent<40){
+      tent++; if(onProg) onProg(r.j.status||'processando');
+      await new Promise(s=>setTimeout(s,4000));
+      r=await _post('baixar', {escopo, ticket});
+      if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
+    }
+    if(!r.j.xlsxBase64) throw new Error('o relatório não ficou pronto a tempo.');
+    const bin=atob(r.j.xlsxBase64); const b=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) b[i]=bin.charCodeAt(i);
+    return b.buffer;
+  }
+
   async function _executar(opts){
     _pend=opts||{}; _telaProgresso();
     try{
@@ -362,13 +378,15 @@
       const base=`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`;
       _msg(base);
       try{ if(_pend&&_pend.onOk) _pend.onOk(res); }catch(e){}
-      // Comparativo 7 Cias (GDO) a partir do MESMO xlsx — caminho SEPARADO (gdo_fisc_cia),
-      // não altera as abas da 3ª Cia. Tolerante: falha aqui não derruba o update principal.
-      // Só traz as Cias presentes no relatório (hoje = 3ª Cia; p/ as 7, gerar o do BPM inteiro).
+      // Comparativo 7 Cias (GDO) — SEGUNDO relatório, escopo BPM inteiro. Caminho
+      // SEPARADO (gdo_fisc_cia); não altera as abas da 3ª Cia. Tolerante: falha aqui
+      // (ex.: GAIA_UNIDADE_BPM não configurada) não derruba o update da 3ª Cia.
       try{
         _busy(true);
-        const r7=await atualizar7Cias(buf.buffer, t=>_msg(base+'<br>'+_e(t)));
-        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${r7.ins||0} novos, ${r7.upd||0} atualizados (${r7.total||0} atos${r7.fora?`; ${r7.fora} fora do BPM MAmb`:''}).`);
+        _msg(base+'<br>🏛️ Gerando o relatório do BPM inteiro (7 Cias) no GAIA…');
+        const bufBPM=await _baixarEscopo('bpm', _pend.de, _pend.ate, s=>_msg(base+'<br>🏛️ Gerando no GAIA… ('+_e(s)+')'));
+        const r7=await atualizar7Cias(bufBPM, t=>_msg(base+'<br>'+_e(t)));
+        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${r7.ins||0} novos, ${r7.upd||0} atualizados (${r7.total||0} atos).`);
       }catch(e7){ _msg(base+'<br>⚠️ Comparativo 7 Cias não atualizado: '+_e(e7&&e7.message||e7)); }
       finally{ _busy(false); }
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }

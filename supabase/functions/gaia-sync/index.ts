@@ -17,6 +17,7 @@
 
 const HOST    = Deno.env.get("GAIA_HOST") ?? "https://ecosistemas.meioambiente.mg.gov.br";
 const UNIDADE = Deno.env.get("GAIA_UNIDADE") ?? "221";               // 3ª Cia PM MAmb
+const UNIDADE_BPM = Deno.env.get("GAIA_UNIDADE_BPM") ?? "";          // BPM MAmb (7 Cias) — só p/ o comparativo da GDO (escopo "bpm")
 const SB      = Deno.env.get("SUPABASE_URL")!;
 const SRK     = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -84,8 +85,8 @@ async function gaiaLogin(cpf: string, senha: string): Promise<string | null> {
 }
 function gaiaH(token: string) { return { Authorization: `Bearer ${token}`, Accept: "application/json" }; }
 const REL = `${HOST}/fisc/atofiscalizacao/relatorio`;
-function filtroQS(de: string, ate: string): string {
-  return `idUnidadeResponsavel=${encodeURIComponent(UNIDADE)}`
+function filtroQS(de: string, ate: string, unidade: string): string {
+  return `idUnidadeResponsavel=${encodeURIComponent(unidade)}`
     + `&agenda=${encodeURIComponent('{"azul":false,"marron":false,"verdeFauna":false,"verdeFlora":false}')}`
     + `&bioma=${encodeURIComponent('{"caatinga":false,"cerrado":false,"mataAtlantica":false}')}`
     + `&dataPeriodoInicial=${de}&dataPeriodoFinal=${ate}`
@@ -93,8 +94,8 @@ function filtroQS(de: string, ate: string): string {
     + `&abaEquipe=true&abaEnvolvidos=true&abaAutoDeFiscalizacao=true&abaAtividade=true`
     + `&abaAutoDeInfracao=true&abaBensApreendidos=true&abaAnexos=true`;   // aba Anexo = REDS (NUMERACAO_DOCUMENTO) — necessária p/ numero_reds
 }
-async function solicitar(token: string, de: string, ate: string): Promise<string> {
-  const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate)}`, { method: "POST", headers: gaiaH(token) });
+async function solicitar(token: string, de: string, ate: string, unidade: string): Promise<string> {
+  const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate, unidade)}`, { method: "POST", headers: gaiaH(token) });
   const t = await r.text();
   if (r.status !== 202 && !r.ok) throw new Error(`solicitar HTTP ${r.status}: ${t.slice(0, 120)}`);
   const m = t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -169,11 +170,16 @@ Deno.serve(async (req) => {
       const tk = await gaiaLogin(cred.cpf, senha);
       if (!tk) return json(502, { erro: "Login no GAIA falhou (senha pode ter mudado — recadastre)." });
 
+      // escopo "bpm" = relatório das 7 Cias (BPM MAmb) só para o comparativo da GDO;
+      // qualquer outro valor mantém o padrão da 3ª Cia (221). Backward-compatible.
+      const escopo = String(body?.escopo || "");
+      const unidade = escopo === "bpm" ? UNIDADE_BPM : UNIDADE;
+      if (escopo === "bpm" && !unidade) return json(400, { erro: "GAIA_UNIDADE_BPM não configurada na função (defina o id da unidade BPM MAmb)." });
       let ticket = String(body?.ticket || "");
       if (acao === "sincronizar" && !ticket) {
         const de = validaData(body?.de, `${hojeBRT().slice(0, 4)}-01-01`);
         const ate = validaData(body?.ate, hojeBRT());
-        ticket = await solicitar(tk, de, ate);
+        ticket = await solicitar(tk, de, ate, unidade);
       }
       if (!ticket) return json(400, { erro: "ticket ausente." });
 
