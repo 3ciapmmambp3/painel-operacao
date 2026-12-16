@@ -185,6 +185,11 @@
   <div class="notice">Exporte do GAIA o <b>relatório unificado (.xlsx)</b> e selecione aqui. O painel filtra só os atos com <b>militares da 3ª Cia</b> (casando pelo nome com o efetivo) e grava. Reimportar é seguro — atualiza por <b>Nº do AI</b>.</div>
   <div class="fld"><label>Arquivo (.xlsx)</label><input type="file" id="imp-file" accept=".xlsx,.xls"></div>
   <div id="impSt"></div>
+  <div id="imp7" data-gest style="margin-top:14px;border-top:1px dashed var(--border-mid,#3a3a3a);padding-top:12px">
+    <div class="notice">🏛️ <b>Comparativo das 7 Cias (BPM MAmb)</b> — caminho <b>separado</b>, só para a GDO. Gere no GAIA o relatório do <b>BPM inteiro</b> (as 7 Cias) e clique abaixo (ou com o <b>🔄 Atualizar do GAIA</b> já recebido): grava um resumo <b>sem dados pessoais</b>, atribuindo a Cia por quem fez o ato. <b>Não altera</b> os autos da 3ª Cia.</div>
+    <button class="btn" id="btn7" onclick="atualizar7CiasUI()">🏛️ Atualizar comparativo 7 Cias</button>
+    <div id="imp7St" style="font-size:12.5px;margin-top:8px;color:var(--text-muted);white-space:pre-line;line-height:1.5"></div>
+  </div>
   <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
     <button class="btn" onclick="fecharImport()">Fechar</button>
     <button class="btn gold" id="imp-go" onclick="processarImport()">Importar</button>
@@ -580,10 +585,28 @@ async function processarImport(){
   const st=document.getElementById('impSt'), go=document.getElementById('imp-go'); go.disabled=true;
   try{
     const buf=await f.arrayBuffer();
+    _bufBPM=buf;   // disponível também para o comparativo das 7 Cias (não altera o import da 3ª Cia)
     await _importarBuffer(buf, t=>st.textContent=t);
     toast('Importação concluída.');
   }catch(e){ st.textContent='❌ Erro: '+e.message; }
   finally{ go.disabled=false; }
+}
+
+// ── Comparativo 7 Cias (BPM MAmb) — caminho separado (grava gdo_fisc_cia) ──
+let _bufBPM=null;
+async function atualizar7CiasUI(){
+  if(!podeGaia(sessao)){ toast('Sem permissão.',true); return; }
+  const st=document.getElementById('imp7St'), btn=document.getElementById('btn7');
+  let buf=_bufBPM;
+  const f=document.getElementById('imp-file').files[0];
+  if(f){ try{ buf=await f.arrayBuffer(); }catch(e){} }
+  if(!buf){ st.textContent='Carregue o .xlsx do BPM inteiro (ou rode o 🔄 Atualizar do GAIA) antes de atualizar o comparativo.'; return; }
+  btn.disabled=true;
+  try{
+    await GaiaSync.atualizar7Cias(buf, t=>{ st.textContent=t; });
+    toast('Comparativo das 7 Cias atualizado.');
+  }catch(e){ st.textContent='❌ Erro: '+e.message; }
+  finally{ btn.disabled=false; }
 }
 
 // ── Editor UFEMG por ano ──
@@ -707,6 +730,7 @@ window.addEventListener('message', async (e)=>{
   const d=e.data||{};
   if(d.tipo==='gaia-robo-ping'){ _roboReady(); return; }
   if(d.tipo!=='gaia-robo-xlsx' || !d.buf) return;
+  _bufBPM=d.buf;   // guarda p/ o botão do comparativo 7 Cias (não altera o import da 3ª Cia)
   document.getElementById('imp').classList.add('show');
   const notice=document.querySelector('#imp .notice'); if(notice) notice.innerHTML='🔄 <b>Atualizar do GAIA</b> — recebendo o Relatório Unificado direto do portal e casando com o efetivo da 3ª Cia…';
   const st=document.getElementById('impSt'), go=document.getElementById('imp-go'); if(go) go.disabled=true;

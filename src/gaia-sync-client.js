@@ -364,12 +364,119 @@
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
   }
 
+  // ══════════════════════════════════════════════════════════════════════
+  //  COMPARATIVO 7 CIAS (BPM MAmb) — caminho SEPARADO. Lê o MESMO xlsx do GAIA,
+  //  SEM o filtro da 3ª Cia e SEM PII (sem nome/CPF do fiscalizado). A Cia vem
+  //  da UNIDADE_DO_RESPONSÁVEL_ATO (quem fez). Grava em gdo_fisc_cia. NÃO toca
+  //  gaia_fiscalizacoes / gaia_atos / SRAI / Emprego Operacional.
+  // ══════════════════════════════════════════════════════════════════════
+  function _ciaUni(uni){
+    const n=String(uni||'').toUpperCase().replace(/[^0-9A-Z]/g,' ').replace(/\s+/g,' ');
+    if(n.indexOf('MAMB')<0) return null;                       // fora do BPM MAmb
+    const mc=n.match(/([1-7])\s*CIA\s*PM\s*MAMB/);
+    const pel=(uni.match(/(\d+)\s*º?\s*Pel/i)||[])[1]||null;
+    const gp =(uni.match(/(\d+)\s*º?\s*Gp/i)||[])[1]||null;
+    return { cia: mc?parseInt(mc[1],10):null, pel, gp };
+  }
+  function _row7(num, cu, src){
+    const data=src.data_abertura||'';
+    const ano=/^\d{4}/.test(data)?data.slice(0,4):'', mes=/^\d{4}-\d{2}/.test(data)?String(parseInt(data.slice(5,7),10)):'';
+    const grup=(cu.gp&&cu.pel&&cu.cia)?(cu.gp+' GP / '+cu.pel+' PEL / '+cu.cia+' Cia PM MAmb'):'';
+    const _s=v=>(v===''||v==null)?'':String(v);
+    return {
+      num_ato_fisc:num, num_ai:src.num_ai||'', tem_ai:!!src.num_ai,
+      cia:(cu.cia==null?'':String(cu.cia)), pelotao:(cu.pel?cu.pel+' PEL':''), gp:(cu.gp?cu.gp+' GP':''), grupamento:grup,
+      ano:(ano?String(parseInt(ano,10)):''), mes:mes, data_abertura:data,
+      municipio:src.municipio||'', latitude:_s(src.latitude), longitude:_s(src.longitude),
+      bioma:src.bioma||'', agenda:src.agenda||'', porte:src.porte||'',
+      situacao_fiscalizacao:src.situacao_fiscalizacao||'', status_af:src.status_af||'', status_ai:src.status_ai||'',
+      tipo_demanda:src.tipo_demanda||'', demandante:src.demandante||'',
+      operacao_vinculada:src.operacao_vinculada||'', nome_operacao:src.nome_operacao||'',
+      valor_multa_simples_ufemg:_s(src.vsimples), valor_multa_diaria_ufemg:_s(src.vdiaria), valor_advertencia_ufemg:_s(src.vadvert)
+    };
+  }
+  function montar7Cias(buf){
+    const wb=XLSX.read(buf,{type:'array',cellDates:true});
+    const multi = wb.SheetNames.length>3 && wb.SheetNames.some(s=>_na(s).indexOf('ato de fisc')===0);
+    const linhas=[]; let fora=0;
+    if(multi){
+      const atos=_sheet(wb,'ato de fisc');
+      const ais=_idxAto(_sheet(wb,'auto de infra'));
+      const atv=_idxAto(_sheet(wb,'atividade'));
+      const dem=_idxAto(_sheet(wb,'tipo de demanda'));
+      const anx=_idxAto(_sheet(wb,'anexo'));
+      for(const a of atos){
+        const num=String(_g(a,'num_ato_fisc')||'').trim(); if(!num) continue;
+        const uni=String(_g(a,'unidade do respons')||_g(a,'unidade')||'').trim();
+        const cu=_ciaUni(uni); if(!cu){ fora++; continue; }
+        const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{};
+        const anxRows=anx.get(num)||[];
+        const bioma=(anxRows.map(x=>String(_g(x,'bioma')||'').trim()).find(Boolean))||String(_g(atvR,'bioma')||'').trim();
+        const aiRows=ais.get(num)||[];
+        let vs=0,vd=0,va=0,numai='';
+        aiRows.forEach(ai=>{ vs+=_numBR(_g(ai,'valor_multa_simples')); vd+=_numBR(_g(ai,'valor_multa_diaria')); va+=_numBR(_g(ai,'valor_advertencia')); if(!numai) numai=String(_g(ai,'num_ai')||'').trim(); });
+        linhas.push(_row7(num, cu, {
+          num_ai:numai, data_abertura:_dataISO(_g(a,'data_abertura')),
+          municipio:String(_g(a,'local_fiscalizacao')||'').trim(),
+          situacao_fiscalizacao:String(_g(a,'situacao_fiscalizacao')||'').trim(),
+          operacao_vinculada:String(_g(a,'operacao_vinculada')||'').trim(), nome_operacao:String(_g(a,'nome_operacao')||'').trim(),
+          tipo_demanda:String(_g(demR,'tipo_demanda')||'').trim(), demandante:String(_g(demR,'demandante')||'').trim(),
+          agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
+          latitude:(_g(atvR,'latitude')===''?'':_numBR(_g(atvR,'latitude'))), longitude:(_g(atvR,'longitude')===''?'':_numBR(_g(atvR,'longitude'))),
+          status_af:'', status_ai:(aiRows[0]?String(_g(aiRows[0],'status_ai')||'').trim():''),
+          vsimples:(aiRows.length?vs:''), vdiaria:(aiRows.length?vd:''), vadvert:(aiRows.length?va:'')
+        }));
+      }
+    } else {
+      const ws=wb.Sheets[wb.SheetNames.find(n=>/ato/i.test(n))||wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(ws,{defval:''});
+      const UNICOL = rows.length ? (Object.keys(rows[0]).find(k=>/unidade/i.test(k)&&/respons/i.test(k)) || Object.keys(rows[0]).find(k=>/unidade/i.test(k))) : null;
+      for(const row of rows){
+        const num=String(row[GCOL.num_ato_fisc]||'').trim(); if(!num) continue;
+        const uni=UNICOL?String(row[UNICOL]||'').trim():'';
+        const cu=_ciaUni(uni); if(!cu){ fora++; continue; }
+        linhas.push(_row7(num, cu, {
+          num_ai:String(row[GCOL.num_ai]||'').trim(), data_abertura:_dataISO(row[GCOL.data_abertura]),
+          municipio:String(row[GCOL.municipio]||'').trim(), situacao_fiscalizacao:String(row[GCOL.situacao_fiscalizacao]||'').trim(),
+          operacao_vinculada:String(row[GCOL.operacao_vinculada]||'').trim(), nome_operacao:String(row[GCOL.nome_operacao]||'').trim(),
+          tipo_demanda:String(row[GCOL.tipo_demanda]||'').trim(), demandante:String(row[GCOL.demandante]||'').trim(),
+          agenda:String(row[GCOL.agenda]||'').trim(), bioma:String(row[GCOL.bioma]||'').trim(), porte:String(row[GCOL.porte]||'').trim(),
+          latitude:(row[GCOL.latitude]===''?'':_numBR(row[GCOL.latitude])), longitude:(row[GCOL.longitude]===''?'':_numBR(row[GCOL.longitude])),
+          status_af:String(row[GCOL.status_af]||'').trim(), status_ai:String(row[GCOL.status_ai]||'').trim(),
+          vsimples:(row[GCOL.valor_multa_simples_ufemg]===''?'':_numBR(row[GCOL.valor_multa_simples_ufemg])),
+          vdiaria:(row[GCOL.valor_multa_diaria_ufemg]===''?'':_numBR(row[GCOL.valor_multa_diaria_ufemg])),
+          vadvert:(row[GCOL.valor_advertencia_ufemg]===''?'':_numBR(row[GCOL.valor_advertencia_ufemg]))
+        }));
+      }
+    }
+    return { linhas, fora };
+  }
+  async function enviar7Cias(linhas, setSt){
+    setSt=setSt||function(){}; let ins=0,upd=0;
+    for(let i=0;i<linhas.length;i+=200){
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_fisc_cia_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:linhas.slice(i,i+200)})});
+      const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      ins+=j.inseridos||0; upd+=j.atualizados||0; setSt(`Gravando comparativo 7 Cias… ${Math.min(i+200,linhas.length)}/${linhas.length}`);
+    }
+    return {ins,upd,total:linhas.length};
+  }
+  async function atualizar7Cias(buf, setSt){
+    setSt=setSt||function(){};
+    const {linhas,fora}=montar7Cias(buf);
+    if(!linhas.length){ setSt('Nenhum ato do BPM MAmb encontrado no arquivo.'); return {ins:0,upd:0,total:0,fora}; }
+    setSt(`Lidos ${linhas.length} atos do BPM MAmb…`);
+    const res=await enviar7Cias(linhas, setSt); res.fora=fora;
+    setSt(`✅ Comparativo 7 Cias atualizado: ${res.ins} novos, ${res.upd} atualizados (${linhas.length} atos).`);
+    return res;
+  }
+
   window.GaiaSync = {
     atualizar: function(opts){ _telaPeriodo(opts||{}); },
     cadastrar: function(opts){ _pend=opts||{}; _telaCadastro('', 'novo'); },
     // Atualizar/corrigir a credencial já cadastrada (senha mudou no GAIA ou errou no 1º acesso).
     alterarCredencial: function(opts){ if(opts) _pend=opts; _telaCadastro('', 'editar'); },
-    importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos
+    importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos (3ª Cia)
+    montar7Cias, atualizar7Cias,     // comparativo 7 Cias (BPM MAmb) → grava gdo_fisc_cia (separado)
     _salvar, _irPeriodo, _irAtualizar, _toggleSenha, _close
   };
 })();
