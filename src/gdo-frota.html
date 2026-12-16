@@ -209,7 +209,7 @@ function renderComparativo(prodOk){
       +'Assim que Prisões, Autos de Infração ou POE estiverem carregados, o comparativo aparece aqui.</div>';
     document.getElementById('legimp').innerHTML='';
   } else {
-    lollipop(el, linhas);
+    colunas(el, linhas);
     document.getElementById('legimp').innerHTML=
       '<span><span class="dotp" style="background:var(--gold)"></span>linha tracejada = média do BPM MAmb</span>'
       +'<span>🔼 acima da média (contorno dourado) = prioridade de reforço de frota</span>';
@@ -241,15 +241,17 @@ function renderComparativo(prodOk){
     +(semAutos? ' <span style="color:#e9b949">⚠️ Autos de Infração ainda sem dados das 7 Cias — gere o relatório do BPM no GAIA e rode “🏛️ Atualizar comparativo 7 Cias”.</span>' : '');
 }
 
-// Ranking de produção por viatura por Cia (lollipop vertical) + linha da média do BPM.
-function lollipop(el, linhas){
+// Ranking de produção por viatura por Cia (colunas verticais) + linha da média do BPM.
+function colunas(el, linhas){
   const data=[...linhas].sort((a,b)=>b.pvp-a.pvp);
   const W=640, Hh=320, pL=44, pR=16, pT=24, pB=42;
   const ymax=Math.max(1,...data.map(d=>d.pvp))*1.20;
   const totP=data.reduce((s,d)=>s+d.prod,0), totF=data.reduce((s,d)=>s+d.frota,0);
   const media=totF?totP/totF:0;
   const Y=v=>Hh-pB-(v/ymax)*(Hh-pT-pB);
+  const base=Hh-pB;
   const n=Math.max(1,data.length), step=(W-pL-pR)/n, X=i=>pL+step*(i+0.5);
+  const bw=Math.min(56, step*0.60);
   let grid='', yl='';
   for(let i=0;i<=4;i++){ const vv=ymax*i/4, yy=Y(vv);
     grid+=`<line class="sc-grid" x1="${pL}" y1="${yy.toFixed(1)}" x2="${W-pR}" y2="${yy.toFixed(1)}"></line>`;
@@ -258,12 +260,12 @@ function lollipop(el, linhas){
   const ref=`<line class="ll-ref" x1="${pL}" y1="${ym.toFixed(1)}" x2="${W-pR}" y2="${ym.toFixed(1)}"></line>`
     +`<text class="ll-reft" x="${(W-pR).toFixed(1)}" y="${(ym-6).toFixed(1)}" text-anchor="end">média BPM ${dec(media,1)}</text>`;
   const marks=data.map((d,i)=>{
-    const cx=X(i), cy=Y(d.pvp), acima=d.pvp>=media, r=acima?10:8;
+    const cx=X(i), top=Y(d.pvp), acima=d.pvp>=media, h=Math.max(1,base-top), x0=cx-bw/2;
     return `<g><title>${d.cia}ª Cia — ${dec(d.pvp,1)} por viatura (produção ${fmt(d.prod)} ÷ ${d.frota} VP)${acima?' · acima da média':''}</title>`
-      +`<line class="ll-stem" x1="${cx.toFixed(1)}" y1="${(Hh-pB).toFixed(1)}" x2="${cx.toFixed(1)}" y2="${cy.toFixed(1)}"></line>`
-      +`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${CIA_COR[d.cia]}" stroke="${acima?'#f2d06b':'#0d0d0d'}" stroke-width="${acima?2.5:1.5}"></circle>`
-      +`<text class="ll-val" x="${cx.toFixed(1)}" y="${(cy-r-5).toFixed(1)}" text-anchor="middle">${dec(d.pvp,1)}</text>`
-      +`<text class="ll-cia" x="${cx.toFixed(1)}" y="${(Hh-pB+16).toFixed(1)}" text-anchor="middle">${d.cia}ª</text></g>`;
+      +`<rect x="${x0.toFixed(1)}" y="${top.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${CIA_COR[d.cia]}" `
+      +`${acima?'stroke="#f2d06b" stroke-width="2.5"':'stroke="#0d0d0d" stroke-width="1"'}></rect>`
+      +`<text class="ll-val" x="${cx.toFixed(1)}" y="${(top-6).toFixed(1)}" text-anchor="middle">${dec(d.pvp,1)}</text>`
+      +`<text class="ll-cia" x="${cx.toFixed(1)}" y="${(base+16).toFixed(1)}" text-anchor="middle">${d.cia}ª</text></g>`;
   }).join('');
   const axt=`<text class="sc-axt" transform="translate(12,${((pT+(Hh-pB))/2).toFixed(0)}) rotate(-90)" text-anchor="middle">Produção por viatura →</text>`;
   el.innerHTML=`<svg viewBox="0 0 ${W} ${Hh}" class="scatter">${grid}${ref}${yl}${axt}${marks}</svg>`;
