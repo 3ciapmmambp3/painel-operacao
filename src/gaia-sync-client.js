@@ -359,8 +359,18 @@
       const bin=atob(r.j.xlsxBase64); const buf=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
       const res=await _importarXlsx(buf.buffer, _msg);
       _busy(false);
-      _msg(`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`);
+      const base=`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`;
+      _msg(base);
       try{ if(_pend&&_pend.onOk) _pend.onOk(res); }catch(e){}
+      // Comparativo 7 Cias (GDO) a partir do MESMO xlsx — caminho SEPARADO (gdo_fisc_cia),
+      // não altera as abas da 3ª Cia. Tolerante: falha aqui não derruba o update principal.
+      // Só traz as Cias presentes no relatório (hoje = 3ª Cia; p/ as 7, gerar o do BPM inteiro).
+      try{
+        _busy(true);
+        const r7=await atualizar7Cias(buf.buffer, t=>_msg(base+'<br>'+_e(t)));
+        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${r7.ins||0} novos, ${r7.upd||0} atualizados (${r7.total||0} atos${r7.fora?`; ${r7.fora} fora do BPM MAmb`:''}).`);
+      }catch(e7){ _msg(base+'<br>⚠️ Comparativo 7 Cias não atualizado: '+_e(e7&&e7.message||e7)); }
+      finally{ _busy(false); }
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
   }
 
