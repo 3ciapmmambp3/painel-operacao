@@ -83,6 +83,20 @@ async function gaiaLogin(cpf: string, senha: string): Promise<string | null> {
   }
   return null;
 }
+// Cache best-effort do token do GAIA entre invocações próximas (mesma isolate).
+// O GAIA bloqueia logins repetidos; sincronizar+baixar (e o 2º relatório do BPM)
+// disparam várias invocações em ~1-2 min — aqui logamos UMA vez e reusamos.
+// Keyed por matrícula (sem vazar entre militares); some quando a isolate esfria.
+let _tok: { key: string; token: string; exp: number } | null = null;
+function _clearTok() { _tok = null; }
+async function gaiaLoginCached(matricula: string, cpf: string, senha: string): Promise<string | null> {
+  const now = Date.now();
+  if (_tok && _tok.key === matricula && _tok.exp > now) return _tok.token;
+  let tk = await gaiaLogin(cpf, senha);
+  if (!tk) { await new Promise((r) => setTimeout(r, 2500)); tk = await gaiaLogin(cpf, senha); }   // bloqueio momentâneo do GAIA → 1 re-tentativa
+  if (tk) _tok = { key: matricula, token: tk, exp: now + 12 * 60 * 1000 };   // ~12 min
+  return tk;
+}
 function gaiaH(token: string) { return { Authorization: `Bearer ${token}`, Accept: "application/json" }; }
 const REL = `${HOST}/fisc/atofiscalizacao/relatorio`;
 function filtroQS(de: string, ate: string, unidade: string): string {
@@ -97,7 +111,7 @@ function filtroQS(de: string, ate: string, unidade: string): string {
 async function solicitar(token: string, de: string, ate: string, unidade: string): Promise<string> {
   const r = await fetch(`${REL}/solicitar?tipo=MULTIABA&${filtroQS(de, ate, unidade)}`, { method: "POST", headers: gaiaH(token) });
   const t = await r.text();
-  if (r.status !== 202 && !r.ok) throw new Error(`solicitar HTTP ${r.status}: ${t.slice(0, 120)}`);
+  if (r.status !== 202 && !r.ok) { if (r.status === 401 || r.status === 403) _clearTok(); throw new Error(`solicitar HTTP ${r.status}: ${t.slice(0, 120)}`); }
   const m = t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   if (!m) throw new Error(`solicitar: ticket não encontrado na resposta.`);
   return m[0];
@@ -105,6 +119,7 @@ async function solicitar(token: string, de: string, ate: string, unidade: string
 async function statusTicket(token: string, ticket: string): Promise<{ status: string; prog?: string }> {
   // Preferir a lista de gerados (traz status/progresso/tipo por ticket)
   const r = await fetch(`${REL}/gerados?page=0&size=30`, { headers: gaiaH(token) });
+  if (r.status === 401 || r.status === 403) _clearTok();
   const j: any = await r.json().catch(() => null);
   const lista: any[] = (j && j.content) || [];
   const it = lista.find((x) => x.ticket === ticket);
@@ -117,7 +132,7 @@ async function statusTicket(token: string, ticket: string): Promise<{ status: st
 }
 async function baixarXlsxBase64(token: string, ticket: string): Promise<string> {
   const r = await fetch(`${REL}/${ticket}/download`, { headers: { Authorization: `Bearer ${token}` } });
-  if (!r.ok) throw new Error(`download HTTP ${r.status}`);
+  if (!r.ok) { if (r.status === 401 || r.status === 403) _clearTok(); throw new Error(`download HTTP ${r.status}`); }
   const buf = new Uint8Array(await r.arrayBuffer());
   let bin = ""; const CH = 0x8000;
   for (let i = 0; i < buf.length; i += CH) bin += String.fromCharCode(...buf.subarray(i, i + CH));
@@ -167,7 +182,7 @@ Deno.serve(async (req) => {
       const cred = await credGet(me.matricula);
       if (!cred) return json(428, { erro: "Você ainda não cadastrou sua credencial do GAIA.", precisaCadastrar: true });
       const senha = await decifrar(cred.senha_cifrada);
-      const tk = await gaiaLogin(cred.cpf, senha);
+      const tk = await gaiaLoginCached(me.matricula, cred.cpf, senha);
       if (!tk) return json(502, { erro: "Login no GAIA falhou (senha pode ter mudado — recadastre)." });
 
       // escopo "bpm" = relatório das 7 Cias (BPM MAmb) só para o comparativo da GDO;
