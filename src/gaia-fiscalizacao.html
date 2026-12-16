@@ -186,8 +186,9 @@
   <div class="fld"><label>Arquivo (.xlsx)</label><input type="file" id="imp-file" accept=".xlsx,.xls"></div>
   <div id="impSt"></div>
   <div id="imp7" data-gest style="margin-top:14px;border-top:1px dashed var(--border-mid,#3a3a3a);padding-top:12px">
-    <div class="notice">🏛️ <b>Comparativo das 7 Cias (BPM MAmb)</b> — para a GDO. É alimentado <b>automaticamente</b> a cada <b>🔄 Atualizar do GAIA</b> / importação, gravando um resumo <b>sem dados pessoais</b> e atribuindo a Cia por quem fez o ato. <b>Não altera</b> os autos da 3ª Cia.<br>⚠️ <b>Traz só as Cias que estão no relatório</b>: o relatório da 3ª Cia enche só a 3ª Cia. Para as <b>7 completas</b>, gere no GAIA o relatório do <b>BPM inteiro</b>. O botão abaixo reprocessa manualmente o último arquivo.</div>
-    <button class="btn" id="btn7" onclick="atualizar7CiasUI()">🏛️ Reprocessar comparativo 7 Cias</button>
+    <div class="notice">🏛️ <b>Comparativo das 7 Cias (BPM MAmb)</b> — para a GDO; caminho <b>separado</b> e <b>independente</b> do 🔄 Atualizar do GAIA da 3ª Cia (não o deixa mais lento). Gera um resumo <b>sem dados pessoais</b>, atribuindo a Cia por quem fez o ato.<br>
+    <b>Como atualizar:</b> no GAIA, gere o relatório com <b>Unidade Responsável = PMMG</b> e, de preferência, marcando <b>só</b> as abas <b>Ato de Fiscalização, Auto de Infração, Atividade, Tipo de Demanda e Anexo</b> (o arquivo fica bem menor e o <b>ano inteiro</b> costuma gerar de uma vez). Baixe o <b>.xlsx</b>, selecione no campo <b>Arquivo</b> acima e clique abaixo.</div>
+    <button class="btn" id="btn7" onclick="atualizar7CiasUI()">🏛️ Importar comparativo das 7 Cias (arquivo do GAIA)</button>
     <div id="imp7St" style="font-size:12.5px;margin-top:8px;color:var(--text-muted);white-space:pre-line;line-height:1.5"></div>
   </div>
   <div style="display:flex;gap:8px;margin-top:16px;justify-content:flex-end">
@@ -587,29 +588,21 @@ async function processarImport(){
     const buf=await f.arrayBuffer();
     _bufBPM=buf;   // disponível também para o comparativo das 7 Cias (não altera o import da 3ª Cia)
     await _importarBuffer(buf, t=>st.textContent=t);
-    await _auto7Cias(buf);
     toast('Importação concluída.');
   }catch(e){ st.textContent='❌ Erro: '+e.message; }
   finally{ go.disabled=false; }
 }
 
-// ── Comparativo 7 Cias (BPM MAmb) — grava gdo_fisc_cia (resumo sem dados pessoais) ──
+// ── Comparativo 7 Cias (BPM MAmb) — IMPORTAÇÃO SEPARADA de arquivo; grava gdo_fisc_cia
+//    (resumo sem dados pessoais). NÃO roda junto com o import/robô da 3ª Cia. ──
 let _bufBPM=null;
-// Alimentado automaticamente a cada import/robô. NÃO bloqueia nem altera o import da 3ª Cia:
-// qualquer falha aqui só aparece como aviso, sem derrubar a importação principal.
-async function _auto7Cias(buf){
-  if(!buf || !podeGaia(sessao)) return;
-  const st7=document.getElementById('imp7St');
-  try{ await GaiaSync.atualizar7Cias(buf, t=>{ if(st7) st7.textContent=t; }); }
-  catch(e){ if(st7) st7.textContent='⚠️ Comparativo 7 Cias não atualizado: '+(e&&e.message||e); }
-}
 async function atualizar7CiasUI(){
   if(!podeGaia(sessao)){ toast('Sem permissão.',true); return; }
   const st=document.getElementById('imp7St'), btn=document.getElementById('btn7');
   let buf=_bufBPM;
   const f=document.getElementById('imp-file').files[0];
   if(f){ try{ buf=await f.arrayBuffer(); }catch(e){} }
-  if(!buf){ st.textContent='Carregue o .xlsx do BPM inteiro (ou rode o 🔄 Atualizar do GAIA) antes de atualizar o comparativo.'; return; }
+  if(!buf){ st.textContent='Selecione o arquivo .xlsx do BPM (Unidade = PMMG) exportado do GAIA no campo Arquivo acima antes de importar.'; return; }
   btn.disabled=true;
   try{
     await GaiaSync.atualizar7Cias(buf, t=>{ st.textContent=t; });
@@ -745,7 +738,6 @@ window.addEventListener('message', async (e)=>{
   const st=document.getElementById('impSt'), go=document.getElementById('imp-go'); if(go) go.disabled=true;
   try{
     const res=await _importarBuffer(d.buf, t=>{ st.textContent=t; });
-    await _auto7Cias(d.buf);
     toast('Atualização do GAIA concluída.');
     try{ if(window.opener) window.opener.postMessage({tipo:'painel-robo-done', res}, GAIA_ORIGIN); }catch(_){}
   }catch(err){

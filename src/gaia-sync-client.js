@@ -339,39 +339,6 @@
       : '<button onclick="GaiaSync._close()">Fechar</button>';
   }
 
-  // Quebra [de,ate] (YYYY-MM-DD) em blocos mensais, com os limites preservados.
-  // O relatório do BPM inteiro (PMMG) no ano todo é grande demais p/ o GAIA gerar
-  // de uma vez — mês a mês cabe. Upsert por num_ato_fisc → juntar os meses é seguro.
-  function _mesesEntre(de, ate){
-    const out=[]; let y=+de.slice(0,4), m=+de.slice(5,7);
-    const ya=+ate.slice(0,4), ma=+ate.slice(5,7);
-    while(y<ya || (y===ya && m<=ma)){
-      const mm=String(m).padStart(2,'0');
-      const ini=`${y}-${mm}-01`;
-      const ultimo=new Date(y, m, 0).getDate();   // último dia do mês
-      const fim=`${y}-${mm}-${String(ultimo).padStart(2,'0')}`;
-      out.push({ ini: (ini<de?de:ini), fim: (fim>ate?ate:fim) });
-      m++; if(m>12){ m=1; y++; }
-    }
-    return out.length?out:[{ini:de,fim:ate}];
-  }
-
-  // Puxa o xlsx do servidor por escopo ('bpm' = 7 Cias; '' = 3ª Cia) e devolve o ArrayBuffer.
-  async function _baixarEscopo(escopo, de, ate, onProg){
-    let r=await _post('sincronizar', {escopo, de, ate});
-    if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
-    let tent=0; const ticket=r.j.ticket;
-    while(r.j.pronto===false && tent<40){
-      tent++; if(onProg) onProg(r.j.status||'processando');
-      await new Promise(s=>setTimeout(s,4000));
-      r=await _post('baixar', {escopo, ticket});
-      if(r.http!==200 || r.j.ok===false) throw new Error(r.j.erro||('Erro '+r.http));
-    }
-    if(!r.j.xlsxBase64) throw new Error('o relatório não ficou pronto a tempo.');
-    const bin=atob(r.j.xlsxBase64); const b=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) b[i]=bin.charCodeAt(i);
-    return b.buffer;
-  }
-
   async function _executar(opts){
     _pend=opts||{}; _telaProgresso();
     try{
@@ -392,31 +359,11 @@
       const bin=atob(r.j.xlsxBase64); const buf=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) buf[i]=bin.charCodeAt(i);
       const res=await _importarXlsx(buf.buffer, _msg);
       _busy(false);
-      const base=`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`;
-      _msg(base);
+      _msg(`✅ <b>Atualizado!</b> ${res.ins||0} novos, ${res.upd||0} atualizados (${res.encontrados||0} da 3ª Cia; ${res.semMil||0} fora da Cia).`);
       try{ if(_pend&&_pend.onOk) _pend.onOk(res); }catch(e){}
-      // Comparativo 7 Cias (GDO) — SEGUNDO relatório, escopo BPM inteiro. Caminho
-      // SEPARADO (gdo_fisc_cia); não altera as abas da 3ª Cia. Tolerante: falha aqui
-      // (ex.: GAIA_UNIDADE_BPM não configurada) não derruba o update da 3ª Cia.
-      // O relatório do BPM inteiro é grande → gera MÊS A MÊS (o GAIA recusa o ano
-      // todo). Upsert por num_ato_fisc, então juntar os meses é seguro. Um mês com
-      // erro não derruba os demais.
-      try{
-        _busy(true);
-        const meses=_mesesEntre(_pend.de, _pend.ate);
-        let nIns=0,nUpd=0,tot=0,erros=0;
-        for(let i=0;i<meses.length;i++){
-          const mm=meses[i], rot=mm.ini.slice(0,7), pos=`${i+1}/${meses.length}`;
-          try{
-            _msg(base+`<br>🏛️ Comparativo 7 Cias — gerando ${rot} (${pos}) no GAIA…`);
-            const bufBPM=await _baixarEscopo('bpm', mm.ini, mm.fim, s=>_msg(base+`<br>🏛️ ${rot} (${pos}) — gerando no GAIA… (${_e(s)})`));
-            const r7=await atualizar7Cias(bufBPM, t=>_msg(base+`<br>🏛️ ${rot} (${pos}) — ${_e(t)}`));
-            nIns+=r7.ins||0; nUpd+=r7.upd||0; tot+=r7.total||0;
-          }catch(em){ erros++; }
-        }
-        _msg(base+`<br>🏛️ Comparativo 7 Cias: ${nIns} novos, ${nUpd} atualizados (${tot} atos${erros?`; ${erros} mês(es) com erro`:''}).`);
-      }catch(e7){ _msg(base+'<br>⚠️ Comparativo 7 Cias não atualizado: '+_e(e7&&e7.message||e7)); }
-      finally{ _busy(false); }
+      // NB: o comparativo das 7 Cias é um caminho SEPARADO (importação do arquivo do
+      // BPM inteiro, GaiaSync.atualizar7Cias) — não roda aqui, para manter o update
+      // da 3ª Cia rápido e independente.
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
   }
 
