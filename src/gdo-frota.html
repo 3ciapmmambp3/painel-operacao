@@ -134,7 +134,7 @@ const FROTA=[
 ];
 const FTOT={org:251, terc:56, frota:307, efetivo:864, efvp:2.81, idade:4.68, caminh:284};
 
-let PROD={};  // produção (apreensões & prisões) por Cia — puxada do GDO
+let PROD={}, PRIS={}, AUTOS={}, POEv={};  // produção = Prisões + Autos de Infração + POE
 
 const fmt=n=>(Number(n)||0).toLocaleString('pt-BR');
 const dec=(n,d)=>(Number(n)||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -163,33 +163,37 @@ function renderFrota(){
   document.getElementById('tab-frota').innerHTML=h;
 }
 
-// ───────── produção (apreensões & prisões) por Cia ─────────
+// ───────── produção = Prisões + Autos de Infração + POE (3 fontes) ─────────
+async function _jpost(rpc, body){ try{ return await fetch(`${SB}/rpc/${rpc}`,{method:'POST',headers:H,body:JSON.stringify(body)}).then(r=>r.json()); }catch(e){ return null; } }
 async function carregarProducao(){
-  try{
-    const ano=new Date().getFullYear();
-    const res=await fetch(`${SB}/rpc/gdo_apreensoes_painel`,{method:'POST',headers:H,
-      body:JSON.stringify({p_token:sessao.token,p_ano:ano})}).then(r=>r.json());
-    if(!res||res.ok!==true) throw new Error((res&&res.message)||'RPC falhou');
-    PROD={};
-    (res.linhas||[]).forEach(l=>{ const c=ciaNum(l.cia); if(c) PROD[c]=(PROD[c]||0)+(+l.valor||0); });
-    return true;
-  }catch(e){ PROD={}; return false; }
+  const ano=new Date().getFullYear();
+  PRIS={}; AUTOS={}; POEv={}; PROD={};
+  const [ap, fi, qm] = await Promise.all([
+    _jpost('gdo_apreensoes_painel',{p_token:sessao.token,p_ano:ano}),   // Prisões
+    _jpost('gdo_fisc_painel',{p_token:sessao.token,p_ano:ano}),         // Autos de Infração
+    _jpost('gdo_quadro_mensal',{p_token:sessao.token,p_ano:ano}),       // POE (operações)
+  ]);
+  if(ap && ap.ok===true) (ap.linhas||[]).forEach(l=>{ if(l.indicador==='PRISOES'){ const c=ciaNum(l.cia); if(c) PRIS[c]=(PRIS[c]||0)+(+l.valor||0); } });
+  if(fi && fi.dados) (fi.dados||[]).forEach(a=>{ if(a.tem_ai){ const c=ciaNum(a.cia); if(c) AUTOS[c]=(AUTOS[c]||0)+1; } });
+  if(qm && qm.poe) (qm.poe||[]).forEach(x=>{ const c=ciaNum(x.cia); if(c) POEv[c]=(POEv[c]||0)+(+x.valor||0); });
+  for(let c=1;c<=7;c++){ const v=(PRIS[c]||0)+(AUTOS[c]||0)+(POEv[c]||0); if(v) PROD[c]=v; }
+  return Object.keys(PROD).length>0;
 }
 
 // ───────── comparativo ─────────
 function renderComparativo(prodOk){
   const temProd=Object.keys(PROD).length>0;
-  // ranking: produção por viatura
   const linhas=FROTA.map(r=>{
-    const prod=PROD[r.cia]||0;
-    return { cia:r.cia, prod, frota:r.frota, efetivo:r.efetivo,
-             pvp: r.frota? prod/r.frota : 0, pmil: r.efetivo? prod/r.efetivo : 0 };
+    const pris=PRIS[r.cia]||0, autos=AUTOS[r.cia]||0, poe=POEv[r.cia]||0;
+    const prod=pris+autos+poe;
+    return { cia:r.cia, pris, autos, poe, prod, frota:r.frota, efetivo:r.efetivo,
+             pvp:r.frota?prod/r.frota:0, pmil:r.efetivo?prod/r.efetivo:0 };
   });
   // Ranking (barras) — Produção por viatura
   const el=document.getElementById('rank-invest');
   if(!temProd){
     el.innerHTML='<div class="empty">Produção ainda não disponível — a frota é exibida acima. '
-      +'Assim que a Apreensões &amp; Prisões estiver carregada, o comparativo aparece aqui.</div>';
+      +'Assim que Prisões, Autos de Infração ou POE estiverem carregados, o comparativo aparece aqui.</div>';
     document.getElementById('legimp').innerHTML='';
   } else {
     const rank=[...linhas].sort((a,b)=>b.pvp-a.pvp);
@@ -203,27 +207,29 @@ function renderComparativo(prodOk){
     document.getElementById('legimp').innerHTML=
       '<span>⬆️ Topo do ranking = frota mais sobrecarregada (produz muito com poucas viaturas) → prioridade de investimento.</span>';
   }
-  // Quadro comparativo (tabela)
-  const _p=(v)=> temProd? fmt(Math.round(v)) : '—';
-  let h='<table class="mon"><thead><tr><th class="esq">Cia</th><th class="esq">Sede</th>'
-    +'<th>Produção<span class="th-sub">apreensões &amp; prisões</span></th>'
+  // Quadro comparativo (tabela) com a quebra da produção
+  const _d=(v)=> temProd? dec(v,1) : '—';
+  let h='<table class="mon"><thead><tr><th class="esq">Cia</th>'
+    +'<th>🚔 Prisões</th><th>🧾 Autos</th><th>🎯 POE</th>'
+    +'<th>Produção<span class="th-sub">prisões + autos + POE</span></th>'
     +'<th>Frota<br>total</th><th>Efetivo</th>'
-    +'<th>Produção<br>por viatura</th><th>Produção<br>por militar</th></tr></thead><tbody>';
+    +'<th>Produção<br>por viatura</th></tr></thead><tbody>';
   [...linhas].sort((a,b)=>b.pvp-a.pvp).forEach(d=>{
     h+=`<tr><td class="un esq"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${CIA_COR[d.cia]};margin-right:6px"></span>${d.cia}ª Cia</td>`
-      +`<td class="v esq" style="color:var(--text-muted)">${CIA_SEDE[d.cia]||'—'}</td>`
-      +`<td class="v">${_p(d.prod)}</td><td class="v">${fmt(d.frota)}</td><td class="v">${fmt(d.efetivo)}</td>`
-      +`<td class="v">${temProd?dec(d.pvp,1):'—'}</td><td class="v">${temProd?dec(d.pmil,1):'—'}</td></tr>`;
+      +`<td class="v">${fmt(d.pris)}</td><td class="v">${fmt(d.autos)}</td><td class="v">${fmt(d.poe)}</td>`
+      +`<td class="v" style="font-weight:800">${temProd?fmt(d.prod):'—'}</td>`
+      +`<td class="v">${fmt(d.frota)}</td><td class="v">${fmt(d.efetivo)}</td>`
+      +`<td class="v">${_d(d.pvp)}</td></tr>`;
   });
-  // total
-  const tProd=linhas.reduce((s,d)=>s+d.prod,0);
-  h+='</tbody><tfoot><tr><td class="esq">TOTAL</td><td class="esq"></td>'
-    +`<td>${_p(tProd)}</td><td>${fmt(FTOT.frota)}</td><td>${fmt(FTOT.efetivo)}</td>`
-    +`<td>${temProd?dec(FTOT.frota?tProd/FTOT.frota:0,1):'—'}</td><td>${temProd?dec(FTOT.efetivo?tProd/FTOT.efetivo:0,1):'—'}</td></tr></tfoot></table>`;
+  const tP=linhas.reduce((s,d)=>s+d.pris,0), tA=linhas.reduce((s,d)=>s+d.autos,0), tO=linhas.reduce((s,d)=>s+d.poe,0), tProd=tP+tA+tO;
+  h+='</tbody><tfoot><tr><td class="esq">TOTAL</td>'
+    +`<td>${fmt(tP)}</td><td>${fmt(tA)}</td><td>${fmt(tO)}</td><td style="font-weight:800">${temProd?fmt(tProd):'—'}</td>`
+    +`<td>${fmt(FTOT.frota)}</td><td>${fmt(FTOT.efetivo)}</td>`
+    +`<td>${temProd?dec(FTOT.frota?tProd/FTOT.frota:0,1):'—'}</td></tr></tfoot></table>`;
   document.getElementById('tab-comp').innerHTML=h;
   document.getElementById('comp-rodape').innerHTML=
-    (temProd? ('Produção = total de apreensões &amp; prisões do GDO ('+new Date().getFullYear()+', extração BISP das 7 Cias). ') : '')
-    +'Frota e efetivo do inventário de 14/12/2026. Produção por viatura = produção ÷ frota total; por militar = produção ÷ efetivo.';
+    'Produção = Prisões (GDO) + Autos de Infração (GAIA) + POE (operações). '
+    +'Frota e efetivo do inventário de 14/12/2026. Produção por viatura = produção ÷ frota total.';
 }
 
 // ───────── init ─────────
@@ -233,5 +239,6 @@ function renderComparativo(prodOk){
   renderComparativo(ok);
 })();
 </script>
+<script src="gdo-subnav.js"></script>
 </body>
 </html>
