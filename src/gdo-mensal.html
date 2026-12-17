@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles/global.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <script src="auth.js"></script>
+  <script src="gdo-cache.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
@@ -304,24 +305,31 @@ function bandCls(p){
 function isEmptyPOE(){ const d=DADOS&&DADOS.poe; if(!d) return true; return !POE_IND.some(i=>d[i.c]); }
 
 // ───────── carregar ─────────
+function _aplicarMensal(j, ano){
+  const gav={}, poe={}, met={}; const cs=new Set();
+  (j.gav||[]).forEach(x=>{ if(!gav[x.indicador])gav[x.indicador]={}; if(!gav[x.indicador][x.cia])gav[x.indicador][x.cia]={}; gav[x.indicador][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
+  (j.poe||[]).forEach(x=>{ if(!poe[x.natureza])poe[x.natureza]={}; if(!poe[x.natureza][x.cia])poe[x.natureza][x.cia]={}; poe[x.natureza][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
+  (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
+  CIAS=[...cs].sort((a,b)=>ciaNum(a)-ciaNum(b));
+  if(!CIAS.length) CIAS=[1,2,3,4,5,6,7].map(n=>n+' CIA PM MAMB');
+  DADOS={ano,gav,poe,met};
+  if(!SEL) SEL=curInds()[0].c;
+  montarCiaChips(); montarMesChips(); render();
+}
 async function carregar(){
   const ano=parseInt(document.getElementById('f-ano').value);
-  document.getElementById('quadro').innerHTML='<div class="loading">Carregando…</div>';
+  const CK='mensal_'+ano, cx=(window.gdoCache&&gdoCache.get(CK));
+  if(cx){ try{ _aplicarMensal(cx, ano); }catch(e){} }     // cache: aparece na hora
   try{
+    if(!cx) document.getElementById('quadro').innerHTML='<div class="loading">Carregando…</div>';
     const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_quadro_mensal`,{method:'POST',headers:H,
       body:JSON.stringify({p_token:sessao.token,p_ano:ano})});
     const j=await r.json();
     if(!r.ok||!j||!j.ok) throw new Error((j&&j.message)||('HTTP '+r.status));
-    const gav={}, poe={}, met={}; const cs=new Set();
-    (j.gav||[]).forEach(x=>{ if(!gav[x.indicador])gav[x.indicador]={}; if(!gav[x.indicador][x.cia])gav[x.indicador][x.cia]={}; gav[x.indicador][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
-    (j.poe||[]).forEach(x=>{ if(!poe[x.natureza])poe[x.natureza]={}; if(!poe[x.natureza][x.cia])poe[x.natureza][x.cia]={}; poe[x.natureza][x.cia][x.mes]=Number(x.valor)||0; if(ciaNum(x.cia))cs.add(x.cia); });
-    (j.metas||[]).forEach(m=>{ if(!met[m.indicador])met[m.indicador]={}; met[m.indicador][m.cia]=Number(m.valor)||0; });
-    CIAS=[...cs].sort((a,b)=>ciaNum(a)-ciaNum(b));
-    if(!CIAS.length) CIAS=[1,2,3,4,5,6,7].map(n=>n+' CIA PM MAMB');
-    DADOS={ano,gav,poe,met};
-    if(!SEL) SEL=curInds()[0].c;
-    montarCiaChips(); montarMesChips(); render();
+    if(window.gdoCache) gdoCache.set(CK,j);
+    _aplicarMensal(j, ano);
   }catch(e){
+    if(cx) return;                                         // já há cache na tela
     document.getElementById('quadro').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode db/291 e db/293 e carregue os dados (enviar_supabase.py).</span></div>';
   }
 }

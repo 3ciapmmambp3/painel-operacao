@@ -9,6 +9,7 @@
   <title>Apreensões & Prisões — GDO BPM MAmb</title>
   <link rel="stylesheet" href="styles/global.css">
   <script src="auth.js"></script>
+  <script src="gdo-cache.js"></script>
   <script src="pwa.js" defer></script>
   <style>
     body{display:flex;flex-direction:column;min-height:100vh;}
@@ -196,17 +197,24 @@ const nomeInd=c=>(IND.find(i=>i.c===c)||{}).n||c;
 function mesesSel(){ return MESSEL.size? [...MESSEL].sort((a,b)=>a-b) : [1,2,3,4,5,6,7,8,9,10,11,12]; }
 
 // ───────── carregar ─────────
+function _aplicarApre(res){
+  DADOS={ano:res.ano, linhas:(res.linhas||[]).map(l=>({
+    cia:ciaNum(l.cia), pel:(l.pel==null?null:+l.pel), gp:(l.gp==null?null:+l.gp),
+    mes:+l.mes, indicador:l.indicador, valor:+l.valor }))};
+  montarCiaChips(); montarMesChips(); montarPelGp(); render();
+}
 async function carregar(){
+  const CK='apre_'+ANO, cx=(window.gdoCache&&gdoCache.get(CK));
+  if(cx){ try{ _aplicarApre(cx); }catch(e){} }            // cache: aparece na hora
   try{
-    document.getElementById('kpis').innerHTML='<div class="loading" style="grid-column:1/-1">Carregando…</div>';
+    if(!cx) document.getElementById('kpis').innerHTML='<div class="loading" style="grid-column:1/-1">Carregando…</div>';
     const res=await fetch(`${SB}/rpc/gdo_apreensoes_painel`,{method:'POST',headers:H,
       body:JSON.stringify({p_token:sessao.token,p_ano:ANO})}).then(r=>r.json());
     if(!res||res.ok!==true) throw new Error((res&&res.message)||'RPC falhou');
-    DADOS={ano:res.ano, linhas:(res.linhas||[]).map(l=>({
-      cia:ciaNum(l.cia), pel:(l.pel==null?null:+l.pel), gp:(l.gp==null?null:+l.gp),
-      mes:+l.mes, indicador:l.indicador, valor:+l.valor }))};
-    montarCiaChips(); montarMesChips(); montarPelGp(); render();
+    if(window.gdoCache) gdoCache.set(CK,res);
+    _aplicarApre(res);
   }catch(e){
+    if(cx) return;                                         // já há cache na tela
     document.getElementById('tabela').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'</div>';
     document.getElementById('kpis').innerHTML='';
   }

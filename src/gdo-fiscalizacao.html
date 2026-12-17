@@ -9,6 +9,7 @@
   <title>Autos de Infração &amp; Fiscalização — GDO BPM MAmb</title>
   <link rel="stylesheet" href="styles/global.css">
   <script src="auth.js"></script>
+  <script src="gdo-cache.js"></script>
   <script src="pwa.js" defer></script>
   <style>
     body{display:flex;flex-direction:column;min-height:100vh;}
@@ -205,9 +206,21 @@ function rsAto(a){ return (+RATES[a.ano]||0)*(+a.valor_multa_simples_ufemg||0); 
 function valMetric(a,c){ return c==='ATOS'?1 : c==='AUTOS'?(a.tem_ai?1:0) : rsAto(a); }
 
 // ───────── carregar ─────────
+function _aplicarFisc(res){
+  DADOS=(res.dados||[]).map(a=>({
+    num_ato_fisc:a.num_ato_fisc, num_ai:a.num_ai, tem_ai:!!a.tem_ai,
+    ciaN:(+a.cia||0), pelN:numOf(a.pelotao), gpN:numOf(a.gp),
+    mes:+a.mes||0, ano:+a.ano||0, municipio:a.municipio,
+    valor_multa_simples_ufemg:+a.valor_multa_simples_ufemg||0 }));
+  const at=res.atualizado_em;
+  document.getElementById('atz').innerHTML='🕒 Última atualização: <b>'+(at? new Date(at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) : 'sem dados ainda')+'</b>';
+  montarCiaChips(); montarMesChips(); montarPelGp(); render();
+}
 async function carregar(){
+  const CK='fisc_'+ANO, cx=(window.gdoCache&&gdoCache.get(CK));
+  if(cx){ try{ _aplicarFisc(cx); }catch(e){} }            // cache: aparece na hora
   try{
-    document.getElementById('kpis').innerHTML='<div class="loading" style="grid-column:1/-1">Carregando…</div>';
+    if(!cx) document.getElementById('kpis').innerHTML='<div class="loading" style="grid-column:1/-1">Carregando…</div>';
     // taxas UFEMG (qualquer sessão) — p/ converter autos em R$
     if(!Object.keys(RATES).length){
       try{ const jr=await fetch(`${SB}/rpc/ufemg_listar`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})}).then(r=>r.json());
@@ -216,15 +229,10 @@ async function carregar(){
     const res=await fetch(`${SB}/rpc/gdo_fisc_painel`,{method:'POST',headers:H,
       body:JSON.stringify({p_token:sessao.token,p_ano:ANO})}).then(r=>r.json());
     if(!res || res.dados==null) throw new Error((res&&(res.message||res.erro))||'RPC falhou');
-    DADOS=(res.dados||[]).map(a=>({
-      num_ato_fisc:a.num_ato_fisc, num_ai:a.num_ai, tem_ai:!!a.tem_ai,
-      ciaN:(+a.cia||0), pelN:numOf(a.pelotao), gpN:numOf(a.gp),
-      mes:+a.mes||0, ano:+a.ano||0, municipio:a.municipio,
-      valor_multa_simples_ufemg:+a.valor_multa_simples_ufemg||0 }));
-    const at=res.atualizado_em;
-    document.getElementById('atz').innerHTML='🕒 Última atualização: <b>'+(at? new Date(at).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}) : 'sem dados ainda')+'</b>';
-    montarCiaChips(); montarMesChips(); montarPelGp(); render();
+    if(window.gdoCache) gdoCache.set(CK,res);
+    _aplicarFisc(res);
   }catch(e){
+    if(cx) return;                                         // já há cache na tela
     document.getElementById('tabela').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'</div>';
     document.getElementById('kpis').innerHTML='';
     document.getElementById('atz').innerHTML='🕒 Última atualização: —';
