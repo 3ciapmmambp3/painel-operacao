@@ -125,7 +125,7 @@
         agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
         latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
         bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps,
-        raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien, codigo_postagem:cpGaia, data_postagem:dpGaia, data_cientificacao:dcGaia, cientificacoes:cientificacoes}
+        raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien, codigo_postagem:cpGaia, data_postagem:dpGaia, data_cientificacao:dcGaia, data_conclusao_ato:_dataISO(_g(a,'data_conclusao_do_ato')||_g(a,'data_conclusao')||''), cientificacoes:cientificacoes}
       };
       fisc.push(Object.assign({}, base, {
         num_ai:String(_g(ai0,'num_ai')||'').trim(),
@@ -209,6 +209,7 @@
       const grps = gu ? [gu] : [...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
       const o={militares:mil,grupamentos:grps,raw:{}};
       for(const k in GCOL){ let v=row[GCOL[k]]; if(k==='data_abertura') v=_dataISO(v); else if(/ufemg|latitude|longitude/.test(k)) v=(v===''?'':String(_numBR(v))); else v=(v==null?'':String(v).trim()); o[k]=v; }
+      { const _ck=Object.keys(row).find(k=>/conclus/i.test(k)&&/ato/i.test(k))||Object.keys(row).find(k=>/data.*conclus/i.test(k)); o.raw.data_conclusao_ato=_ck?_dataISO(row[_ck]||''):''; }
       if(o.num_ato_fisc) fisc.push(o);
       if(o.num_ai) payload.push(o);
     }
