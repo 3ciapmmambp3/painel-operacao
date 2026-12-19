@@ -753,6 +753,7 @@ function poeToggleTema(){
 function poeAplicarAvatarFoto(av, src){
   if(!av) return;
   if(src){
+    src=String(src).replace(/\s/g,'');   // defesa: data URI base64 com \n (encode do PG) faz o CSS url() virar "none" e o avatar some
     av.textContent='';
     av.style.backgroundImage='url("'+src+'")';
     av.style.backgroundSize='cover';
@@ -777,7 +778,7 @@ function poeCarregarAvatar(s){
     headers:{'apikey':SB_AUTH_KEY,'Authorization':'Bearer '+SB_AUTH_KEY,'Content-Type':'application/json'},
     body: JSON.stringify({ p_token:s.token, p_matricula:s.matricula })
   }).then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
-    var src = (d && d.imagem_b64) ? ('data:'+(d.imagem_mime||'image/jpeg')+';base64,'+d.imagem_b64)
+    var src = (d && d.imagem_b64) ? ('data:'+(d.imagem_mime||'image/jpeg')+';base64,'+String(d.imagem_b64).replace(/\s/g,''))   // tira \n do base64 (encode() do PG quebra a cada 76 chars); CSS url() rejeita quebra de linha → avatar ficava vazio
             : ((d && d.drive_id) ? ('https://lh3.googleusercontent.com/d/'+d.drive_id+'=w200') : '');
     try{ sessionStorage.setItem(ck, src); }catch(e){}
     if(src) poeAtualizarAvatares(src);
