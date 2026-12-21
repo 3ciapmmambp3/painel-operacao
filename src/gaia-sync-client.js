@@ -451,13 +451,13 @@
       const r1=await _importarXlsx(buf1, t=>_msg('1/2 · '+_e(t)));
       // ── Fase 2: apoio (BPM 218, abas completas) — divisão adaptativa + filtro por município ──
       await _muni3Cia();
-      const fila=[{de:de,ate:ate}]; let aIns=0,aUpd=0,aIgn=0,aEnc=0,blocos=0; const falhas=[];
+      const fila=[{de:de,ate:ate}]; let aIns=0,aUpd=0,aIgn=0,aEnc=0,aLidas=0,blocos=0; const falhas=[];
       while(fila.length){
         const it=fila.shift(); const d1=it.de, a1=it.ate, rot=(d1===a1)?d1:(d1+'…'+a1);
         try{
           const buf=await _baixarEscopo('apoio', d1, a1, s=>_msg('2/2 · apoio '+rot+' — gerando no GAIA… ('+_e(s)+')'+(aEnc?(' · '+aEnc+' achados'):'')));
           const ra=await _importarApoio(buf, t=>_msg('2/2 · apoio '+rot+' — '+_e(t)));
-          aIns+=ra.ins||0; aUpd+=ra.upd||0; aIgn+=ra.ign||0; aEnc+=ra.enc||0; blocos++;
+          aIns+=ra.ins||0; aUpd+=ra.upd||0; aIgn+=ra.ign||0; aEnc+=ra.enc||0; aLidas+=ra.lidas||0; blocos++;
         }catch(e){
           const msg=String(e&&e.message||e);
           const tamanho=/per[ií]odo menor|retornou ERRO|ficou pronto|413|500|502|504/i.test(msg);
@@ -466,7 +466,8 @@
         }
       }
       _busy(false);
-      _msg('✅ <b>Atualizado!</b><br>• 3ª Cia: '+(r1.ins||0)+' novos, '+(r1.upd||0)+' atualizados.<br>• Apoio (municípios da 3ª Cia, outras Cias): '+aIns+' novos, '+aUpd+' atualizados ('+aEnc+' autos, '+blocos+' bloco(s)'+(falhas.length?('; falhas: '+_e(falhas.join(', '))):'')+').');
+      _msg('✅ <b>Atualizado!</b><br>• 3ª Cia: '+(r1.ins||0)+' novos, '+(r1.upd||0)+' atualizados.<br>• Apoio (municípios da 3ª Cia, outras Cias): '+aIns+' novos, '+aUpd+' atualizados ('+aEnc+' autos, '+blocos+' bloco(s)'+(falhas.length?('; falhas: '+_e(falhas.join(', '))):'')+').'
+        +'<br><span style="color:var(--text-hint);font-size:11px">diagnóstico: lidos '+aLidas+' atos do relatório · '+aIgn+' fora da 3ª Cia (servidor). Se "lidos" for ~6 mil, o gaia-sync veio sem o escopo 218 (redeploy a partir da pasta do repo).</span>');
       try{ if(_pend&&_pend.onOk) _pend.onOk(Object.assign({}, r1, {apoio:{ins:aIns,upd:aUpd,enc:aEnc}})); }catch(e){}
     }catch(e){ _erroSync(e&&e.message||e); }
   }
