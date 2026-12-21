@@ -98,7 +98,10 @@
         // APOIO: só autos de OUTRAS Cias (o 221 já trouxe os da 3ª Cia) lavrados
         // em MUNICÍPIO da 3ª Cia (vínculo pela área, não pela lotação do militar).
         if(_is3Cia(uni)){ fora++; continue; }
-        if(!MUNI3 || !MUNI3.has(_muniCanon(municipio))){ fora++; continue; }
+        // Filtro de município no cliente é só OTIMIZAÇÃO; o servidor (gaia_apoio_importar)
+        // confere de novo. Se o set não carregou (MUNI3 vazio), NÃO descarta — deixa o
+        // servidor decidir, senão um erro de carga esconderia todos os autos de apoio.
+        if(MUNI3 && MUNI3.size>0 && !MUNI3.has(_muniCanon(municipio))){ fora++; continue; }
       } else {
         if(uni && !_is3Cia(uni)){ fora++; continue; }
       }
