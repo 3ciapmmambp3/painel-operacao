@@ -427,8 +427,9 @@
   //  Grava os autos de apoio em gaia_atos (Controle/dashboard de autos) —
   //  NÃO toca gaia_fiscalizacoes (Emprego Operacional do P3).
   // ══════════════════════════════════════════════════════════════════════
+  var _apoioBig=false;
   function _telaPeriodoApoio(opts){
-    _pend=opts||{};
+    _pend=opts||{}; _apoioBig=false;
     var ano=new Date().getFullYear();
     var hoje=new Date(Date.now()-3*3600*1000).toISOString().slice(0,10);
     _open('<h3>🔄 Atualizar do GAIA (com apoio)</h3><div class="sub">Atualiza a <b>3ª Cia</b> e ainda busca <b>autos de infração lavrados em municípios da 3ª Cia por militares de outras Cias</b> (apoio em operação). A busca de apoio gera o relatório do BPM inteiro e pode <b>demorar</b> (~1–2 min por mês do período); se for grande, ela divide sozinha.</div>'
@@ -441,6 +442,13 @@
     var de=document.getElementById('gsync-de').value, ate=document.getElementById('gsync-ate').value;
     if(!de||!ate){ _msg('Informe o período.'); return; }
     if(de>ate){ _msg('A data inicial não pode ser maior que a final.'); return; }
+    var dias=_diffDias(de,ate);
+    if(dias>62 && !_apoioBig){
+      _apoioBig=true;
+      _msg('⚠️ Período longo ('+dias+' dias). A varredura do BPM é pesada e pode sobrecarregar o banco — o recomendado é até ~2 meses por vez. Clique de novo em "Atualizar com apoio" para prosseguir mesmo assim, ou reduza o período.');
+      return;
+    }
+    _apoioBig=false;
     _executarComApoio(de,ate);
   }
   async function _executarComApoio(de, ate){
