@@ -16,6 +16,7 @@
   var H  = () => ({ apikey:SB_AUTH_KEY, Authorization:'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' });
   var _e = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   var EF = null;
+  var MUNI3 = null;   // Set dos municípios da 3ª Cia (canônicos), p/ o filtro de autos de apoio
 
   async function _post(acao, extra){
     const r = await fetch(FN(), { method:'POST', headers:H(), body:JSON.stringify(Object.assign({ acao, token: sessao.token }, extra||{})) });
@@ -33,6 +34,21 @@
   function _casar(nome){ const g=_toks(nome); if(!g.length) return null; const gs=new Set(g); let best=null,bn=0; for(const m of EF){ const mt=_toks(m.nome_completo); if(!mt.length) continue; let sh=0; for(const t of mt) if(gs.has(t)) sh++; const ex=_norm(m.nome_completo)===_norm(nome); if((ex||sh>=2)&&sh>bn){ best={matricula:m.matricula,nome:m.nome_completo,grupamento_id:m.grupamento_id}; bn=sh; } } return best; }
   // escopo pela UNIDADE do ato (referência à 3ª Cia) e nome do grupamento pelo Pel/Gp
   function _is3Cia(uni){ const n=String(uni||'').toUpperCase().replace(/[^0-9A-Z]/g,' ').replace(/\s+/g,' '); return /\b3 CIA PM MAMB\b/.test(n) || /\b3 CIA\b/.test(n); }
+  // ── município da 3ª Cia (p/ autos de APOIO) — espelha mc_muni_norm/mc_muni_canon (db/165) ──
+  function _muniNorm(s){ return String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,''); }
+  function _muniCanon(s){ const n=_muniNorm(s);
+    if(n===_muniNorm('FELIZBURGO')) return _muniNorm('FELISBURGO');
+    if(n===_muniNorm('ITABIRINHA DE MANTENA')) return _muniNorm('ITABIRINHA');
+    return n; }
+  // municipios_grupos (via vw_municipio_grupamento) contém SÓ municípios da 3ª Cia
+  // → "está na view" = município da 3ª Cia. Carrega 1x (cliente); o servidor confere de novo.
+  async function _muni3Cia(){ if(MUNI3) return MUNI3;
+    try{ const r=await fetch(`${SB_AUTH_URL}/rest/v1/vw_municipio_grupamento?select=municipio_upper`,{headers:H()});
+      const j=await r.json(); const s=new Set();
+      (Array.isArray(j)?j:[]).forEach(x=>{ const c=_muniCanon(x&&x.municipio_upper); if(c) s.add(c); });
+      MUNI3=s;
+    }catch(e){ MUNI3=new Set(); }
+    return MUNI3; }
   var _GPMAP=null;
   function _montarGpMap(){ _GPMAP=new Map(); (EF||[]).forEach(m=>{ const id=m.grupamento_id||''; const gp=(id.match(/(\d+)\s*GP/i)||[])[1], pel=(id.match(/(\d+)\s*PEL/i)||[])[1]; if(gp&&pel&&!_GPMAP.has(gp+'|'+pel)) _GPMAP.set(gp+'|'+pel,id); }); }
   function _grupDaUnidade(uni){ if(!uni) return null; const pel=(uni.match(/(\d+)\s*º?\s*Pel/i)||[])[1], gp=(uni.match(/(\d+)\s*º?\s*Gp/i)||[])[1]; if(!gp||!pel) return null; if(_GPMAP&&_GPMAP.has(gp+'|'+pel)) return _GPMAP.get(gp+'|'+pel); return gp+' GP / '+pel+' PEL / 3 Cia PM MAmb'; }
@@ -60,7 +76,8 @@
   }
 
   // ── MULTIABA (Gerar Relatório): junta as abas por NUM_ATO_FISC ──
-  async function _parseMultiaba(wb, setSt){
+  async function _parseMultiaba(wb, setSt, opts){
+    var _apoio=!!(opts&&opts.apoio);
     const atos=_sheet(wb,'ato de fisc');
     const equipe=_idxAto(_sheet(wb,'equipe'));
     const ais=_idxAto(_sheet(wb,'auto de infra'));
@@ -76,11 +93,24 @@
     for(const a of atos){
       const num=String(_g(a,'num_ato_fisc')||'').trim(); if(!num) continue;
       const uni=String(_g(a,'unidade do respons')||_g(a,'unidade')||'').trim();
-      if(uni && !_is3Cia(uni)){ fora++; continue; }
+      const municipio=String(_g(a,'local_fiscalizacao')||'').trim();
+      if(_apoio){
+        // APOIO: só autos de OUTRAS Cias (o 221 já trouxe os da 3ª Cia) lavrados
+        // em MUNICÍPIO da 3ª Cia (vínculo pela área, não pela lotação do militar).
+        if(_is3Cia(uni)){ fora++; continue; }
+        // Filtro de município no cliente é só OTIMIZAÇÃO; o servidor (gaia_apoio_importar)
+        // confere de novo. Se o set não carregou (MUNI3 vazio), NÃO descarta — deixa o
+        // servidor decidir, senão um erro de carga esconderia todos os autos de apoio.
+        if(MUNI3 && MUNI3.size>0 && !MUNI3.has(_muniCanon(municipio))){ fora++; continue; }
+      } else {
+        if(uni && !_is3Cia(uni)){ fora++; continue; }
+      }
       const mil=[]; const seen=new Set();
       (equipe.get(num)||[]).forEach(e=>{ const m=_milEquipe(_g(e,'masp'), _g(e,'nome_integrante')||_g(e,'nome')); if(m){ const key=m.matricula||m.nome; if(!seen.has(key)){ seen.add(key); mil.push(m); } } });
       const gu=_grupDaUnidade(uni);
-      const grps = gu?[gu]:[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))];
+      // APOIO: lavrador é de outra Cia → NÃO usar a lotação dele; a ÁREA (grupamento)
+      // é resolvida pelo município no servidor (srai_ai_listar / vw_municipio_grupamento).
+      const grps = _apoio ? [] : (gu?[gu]:[...new Set(mil.map(m=>m.grupamento_id).filter(Boolean))]);
       const atvR=(atv.get(num)||[])[0]||{}, demR=(dem.get(num)||[])[0]||{}, envR=(env.get(num)||[])[0]||{}, aprR=(apr.get(num)||[])[0]||{};
       const aiRows=ais.get(num)||[]; const ai0=aiRows[0]||{};
       const anxRows=anx.get(num)||[];
@@ -125,9 +155,10 @@
         agenda:String(_g(atvR,'agenda')||'').trim(), bioma:bioma, porte:String(_g(atvR,'porte')||'').trim(),
         latitude:(_g(atvR,'latitude')===''?'':String(_numBR(_g(atvR,'latitude')))), longitude:(_g(atvR,'longitude')===''?'':String(_numBR(_g(atvR,'longitude')))),
         bem_apreendido:String(_g(aprR,'bem_apreendido')||'').trim(), militares:mil, grupamentos:grps,
+        apoio_externo:_apoio, unidade_responsavel:uni,
         raw:{tipo_cientificacao:tipoCien, status_cientificacao:statCien, codigo_postagem:cpGaia, data_postagem:dpGaia, data_cientificacao:dcGaia, data_conclusao_ato:_dataISO(_g(a,'data_conclusao_do_ato')||_g(a,'data_conclusao')||''), cientificacoes:cientificacoes}
       };
-      fisc.push(Object.assign({}, base, {
+      if(!_apoio) fisc.push(Object.assign({}, base, {
         num_ai:String(_g(ai0,'num_ai')||'').trim(),
         fiscalizado:String(_g(ai0,'fiscalizado')||_g(envR,'nome_envolvido')||'').trim(),
         doc_fiscalizado:String(_g(ai0,'doc_fiscalizado')||_g(envR,'cpf')||'').trim(),
@@ -159,7 +190,7 @@
       //    prazo de comprovação   = DATA_NOTIFICACAO + PRAZO_REG + PRAZO_COMP
       //  Sem complementar (J vazio) → comprovação = DATA_NOTIFICACAO + PRAZO_REG.
       const _addDias=(iso,d)=>{ if(!iso || !(d>=0)) return ''; const dt=new Date(iso+'T12:00:00'); if(isNaN(dt)) return ''; dt.setDate(dt.getDate()+d); return dt.toISOString().slice(0,10); };
-      for(const nt of (notf.get(num)||[])){
+      if(!_apoio) for(const nt of (notf.get(num)||[])){
         const numnot=String(_g(nt,'num_auto_not')||_g(nt,'num_notificacao')||'').trim(); if(!numnot) continue;
         const respNome=String(_g(nt,'responsavel_lavratura')||'').trim();
         const respMil=respNome?_casar(respNome):null;
@@ -188,6 +219,7 @@
         });
       }
     }
+    if(_apoio){ return await _gravarApoio(payload, fora, atos.length, setSt); }
     if(!fisc.length && !payload.length && !notif.length){ setSt('Nenhum ato da 3ª Cia encontrado.'); return {ins:0,upd:0,encontrados:0,fisc:0,notif:0,semMil:fora,lidas:atos.length}; }
     return await _gravar(fisc, payload, notif, fora, atos.length, setSt);
   }
@@ -242,6 +274,26 @@
     }
     if(notifErr) try{ console.warn('[GaiaSync] notificações não gravadas:', notifErr); }catch(_){}
     return {ins,upd,encontrados:payload.length,fisc:fisc.length,notif:notif.length,notifIns:nIns,notifUpd:nUpd,notifErr,semMil:fora,lidas};
+  }
+
+  // ── APOIO: grava SÓ os autos de infração (gaia_atos) via gaia_apoio_importar.
+  //  NÃO toca gaia_fiscalizacoes (P3) nem notificações. O servidor confere de novo
+  //  se o município é da 3ª Cia (defense-in-depth) e devolve 'ignorados'. ──
+  async function _gravarApoio(payload, fora, lidas, setSt){
+    let ins=0,upd=0,ign=0;
+    for(let i=0;i<payload.length;i+=200){
+      const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gaia_apoio_importar`,{method:'POST',headers:H(),body:JSON.stringify({p_token:sessao.token,p_linhas:payload.slice(i,i+200)})});
+      const j=await r.json(); if(!r.ok||j.ok===false) throw new Error((j&&(j.message||j.erro))||('HTTP '+r.status));
+      ins+=j.inseridos||0; upd+=j.atualizados||0; ign+=j.ignorados||0;
+      setSt(`Gravando autos de apoio… ${Math.min(i+200,payload.length)}/${payload.length}`);
+    }
+    return {ins,upd,ign,enc:payload.length,semMil:fora,lidas};
+  }
+  async function _importarApoio(buf, setSt){
+    await _efetivo(); _montarGpMap(); _montarMatMap(); await _muni3Cia();
+    const wb=XLSX.read(buf,{type:'array',cellDates:true});
+    if(!(wb.SheetNames.length>3 && wb.SheetNames.some(s=>_na(s).indexOf('ato de fisc')===0))){ setSt('Arquivo de apoio sem as abas esperadas.'); return {ins:0,upd:0,ign:0,enc:0}; }
+    return await _parseMultiaba(wb, setSt, {apoio:true});
   }
 
   // ── UI (modal próprio, injetado) ──
@@ -366,6 +418,69 @@
       // BPM inteiro, GaiaSync.atualizar7Cias) — não roda aqui, para manter o update
       // da 3ª Cia rápido e independente.
     }catch(e){ _busy(false); _msg('❌ '+(e&&e.message?e.message:e)); }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  ATUALIZAR COM APOIO — 3ª Cia (221) + autos de infração de APOIO (BPM 218,
+  //  filtrados por MUNICÍPIO da 3ª Cia). Um clique; pede o período. A 2ª fase
+  //  reusa a divisão adaptativa (igual às 7 Cias) porque o BPM é grande.
+  //  Grava os autos de apoio em gaia_atos (Controle/dashboard de autos) —
+  //  NÃO toca gaia_fiscalizacoes (Emprego Operacional do P3).
+  // ══════════════════════════════════════════════════════════════════════
+  var _apoioBig=false;
+  function _telaPeriodoApoio(opts){
+    _pend=opts||{}; _apoioBig=false;
+    var ano=new Date().getFullYear();
+    var hoje=new Date(Date.now()-3*3600*1000).toISOString().slice(0,10);
+    _open('<h3>🔄 Atualizar do GAIA (com apoio)</h3><div class="sub">Atualiza a <b>3ª Cia</b> e ainda busca <b>autos de infração lavrados em municípios da 3ª Cia por militares de outras Cias</b> (apoio em operação). A busca de apoio gera o relatório do BPM inteiro e pode <b>demorar</b> (~1–2 min por mês do período); se for grande, ela divide sozinha.</div>'
+      +'<label>De</label><input id="gsync-de" type="date" value="'+ano+'-01-01">'
+      +'<label>Até</label><input id="gsync-ate" type="date" value="'+hoje+'">'
+      +'<div id="gsync-msg" style="color:var(--warn,#ffb74d)"></div>'
+      +'<div class="row"><button onclick="GaiaSync._close()">Cancelar</button><button class="gold" onclick="GaiaSync._irApoio()">Atualizar com apoio</button></div>');
+  }
+  function _irApoio(){
+    var de=document.getElementById('gsync-de').value, ate=document.getElementById('gsync-ate').value;
+    if(!de||!ate){ _msg('Informe o período.'); return; }
+    if(de>ate){ _msg('A data inicial não pode ser maior que a final.'); return; }
+    var dias=_diffDias(de,ate);
+    if(dias>62 && !_apoioBig){
+      _apoioBig=true;
+      _msg('⚠️ Período longo ('+dias+' dias). A varredura do BPM é pesada e pode sobrecarregar o banco — o recomendado é até ~2 meses por vez. Clique de novo em "Atualizar com apoio" para prosseguir mesmo assim, ou reduza o período.');
+      return;
+    }
+    _apoioBig=false;
+    _executarComApoio(de,ate);
+  }
+  async function _executarComApoio(de, ate){
+    _open('<h3>🔄 Atualizar do GAIA (com apoio)</h3><div class="sub">Fase 1: 3ª Cia · Fase 2: autos de apoio (BPM, por município). Pode demorar — não feche.</div><div id="gsync-msg">Iniciando…</div><div id="gsync-bar"><i></i></div><div class="row"><button onclick="GaiaSync._close()">Fechar</button></div>');
+    _busy(true);
+    try{
+      // ── Fase 1: 3ª Cia (221), relatório completo (um só) ──
+      _msg('1/2 · Gerando o relatório da 3ª Cia no GAIA…');
+      const buf1=await _baixarEscopo('', de, ate, s=>_msg('1/2 · 3ª Cia — gerando no GAIA… ('+_e(s)+')'));
+      _msg('1/2 · Importando a 3ª Cia…');
+      const r1=await _importarXlsx(buf1, t=>_msg('1/2 · '+_e(t)));
+      // ── Fase 2: apoio (BPM 218, abas completas) — divisão adaptativa + filtro por município ──
+      await _muni3Cia();
+      const fila=[{de:de,ate:ate}]; let aIns=0,aUpd=0,aIgn=0,aEnc=0,aLidas=0,blocos=0; const falhas=[];
+      while(fila.length){
+        const it=fila.shift(); const d1=it.de, a1=it.ate, rot=(d1===a1)?d1:(d1+'…'+a1);
+        try{
+          const buf=await _baixarEscopo('apoio', d1, a1, s=>_msg('2/2 · apoio '+rot+' — gerando no GAIA… ('+_e(s)+')'+(aEnc?(' · '+aEnc+' achados'):'')));
+          const ra=await _importarApoio(buf, t=>_msg('2/2 · apoio '+rot+' — '+_e(t)));
+          aIns+=ra.ins||0; aUpd+=ra.upd||0; aIgn+=ra.ign||0; aEnc+=ra.enc||0; aLidas+=ra.lidas||0; blocos++;
+        }catch(e){
+          const msg=String(e&&e.message||e);
+          const tamanho=/per[ií]odo menor|retornou ERRO|ficou pronto|413|500|502|504/i.test(msg);
+          if(tamanho && _diffDias(d1,a1)>8){ const mid=_meioData(d1,a1); fila.unshift({de:_addDia(mid,1),ate:a1}); fila.unshift({de:d1,ate:mid}); }
+          else falhas.push(rot);
+        }
+      }
+      _busy(false);
+      _msg('✅ <b>Atualizado!</b><br>• 3ª Cia: '+(r1.ins||0)+' novos, '+(r1.upd||0)+' atualizados.<br>• Apoio (municípios da 3ª Cia, outras Cias): '+aIns+' novos, '+aUpd+' atualizados ('+aEnc+' autos, '+blocos+' bloco(s)'+(falhas.length?('; falhas: '+_e(falhas.join(', '))):'')+').'
+        +'<br><span style="color:var(--text-hint);font-size:11px">diagnóstico: lidos '+aLidas+' atos do relatório · '+aIgn+' fora da 3ª Cia (servidor). Se "lidos" for ~6 mil, o gaia-sync veio sem o escopo 218 (redeploy a partir da pasta do repo).</span>');
+      try{ if(_pend&&_pend.onOk) _pend.onOk(Object.assign({}, r1, {apoio:{ins:aIns,upd:aUpd,enc:aEnc}})); }catch(e){}
+    }catch(e){ _erroSync(e&&e.message||e); }
   }
 
   // ══════════════════════════════════════════════════════════════════════
@@ -538,12 +653,13 @@
 
   window.GaiaSync = {
     atualizar: function(opts){ _telaPeriodo(opts||{}); },
+    atualizarComApoio: function(opts){ _telaPeriodoApoio(opts||{}); },   // 3ª Cia + autos de apoio (por município)
     atualizar7CiasServidor: function(opts){ _pend7=opts||{}; _telaPeriodo7(); },   // robô próprio das 7 Cias
     cadastrar: function(opts){ _pend=opts||{}; _telaCadastro('', 'novo'); },
     // Atualizar/corrigir a credencial já cadastrada (senha mudou no GAIA ou errou no 1º acesso).
     alterarCredencial: function(opts){ if(opts) _pend=opts; _telaCadastro('', 'editar'); },
     importarBuffer: _importarXlsx,   // MULTIABA/UNIFICADO → grava gaia_fiscalizacoes + gaia_atos (3ª Cia)
     montar7Cias, atualizar7Cias,     // comparativo 7 Cias (BPM MAmb) → grava gdo_fisc_cia (separado)
-    _salvar, _irPeriodo, _irAtualizar, _ir7, _toggleSenha, _close
+    _salvar, _irPeriodo, _irAtualizar, _ir7, _irApoio, _toggleSenha, _close
   };
 })();

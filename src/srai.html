@@ -123,6 +123,7 @@
       <button class="btn-outline btn-sm" onclick="gerarPDF()" title="Relatório em PDF (paginado)">🖨️ PDF</button>
       <button class="btn-outline btn-sm" data-gest onclick="abrirImport()" title="Importar o histórico da planilha do Google (.xlsx/.csv)">⬆️ Importar</button>
       <button class="btn-gold btn-sm" data-gaia onclick="GaiaSync.atualizar({onOk:()=>recarregarGaia()})" title="1 clique: atualiza do GAIA por você (autuado, bens, situação)">🔄 Atualizar do GAIA</button>
+      <button class="btn-outline btn-sm" data-gaia onclick="GaiaSync.atualizarComApoio({onOk:()=>recarregarGaia()})" title="Atualiza a 3ª Cia e também busca autos lavrados em municípios da 3ª Cia por militares de OUTRAS Cias (apoio). Gera o relatório do BPM inteiro — pode demorar." style="font-size:11px">🤝 …com apoio</button>
       <button class="btn-outline btn-sm" data-gaia onclick="abrirGaiaUpd()" title="Alternativas: atalho do navegador ou planilha" style="font-size:11px">🔖 Alternativas</button>
       <button class="btn-outline btn-sm" onclick="carregar()">↻ Atualizar</button>
     </div>
@@ -659,7 +660,7 @@ function render(){
     const anexoLink = d.anexo_link ? ` <a href="${_e(d.anexo_link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Baixar arquivo de postagem">📎</a>` : '';
     const postTip = (d.data_postagem||d.data_cientificacao) ? `Postagem: ${_dBR(d.data_postagem)} · Cientificação: ${_dBR(d.data_cientificacao)}` : '';
     html+=`<tr style="cursor:pointer" onclick='abrirDrw("${d.id}")'>
-      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div></td>
+      <td><b class="mono">${_e(d.numero_auto)}</b>${anexoLink}${_apoioBadge(d)}<div class="mono" style="color:var(--text-hint);font-size:10.5px">${_e(d.numero_reds||'')}</div></td>
       <td class="mono" style="white-space:nowrap">${_dBR(d.data_relatorio||d.data_auto)}</td>
       <td style="font-size:11.5px">${_e(_grpNome(d.grupamento))}</td>
       <td style="font-size:11.5px">${_e(_cmt(d))}</td>
@@ -737,6 +738,14 @@ function _grpNome(g){
   if(muni) return muni + (uni?` (${uni})`:'');
   return _grpMini(s);
 }
+// Selo de AUTO DE APOIO — lavrado em município da 3ª Cia por militar de outra Cia.
+function _apoioBadge(d){
+  if(!d || !d.apoio_externo) return '';
+  const uni=(d.unidade_responsavel||'outra Cia');
+  const mil=((d.militares&&d.militares[0]&&(d.militares[0].nome||d.militares[0].matricula))||'');
+  const t='Auto de APOIO: lavrado em município da 3ª Cia'+(mil?(' por '+_soNome(mil)):'')+', lotado em '+uni+'. Tramita pela 3ª Cia.';
+  return ` <span title="${_e(t)}" style="background:#c56b7a;color:#fff;border-radius:4px;padding:1px 5px;font-size:9px;font-weight:700;vertical-align:middle;white-space:nowrap">🤝 APOIO</span>`;
+}
 // Militar(es) do auto — fonte autoritativa é o GAIA (d.militares), IGUAL ao drawer.
 // O comandante do Relatório (espelho casado por nº) é só fallback quando o auto
 // não tem militares no GAIA (ex.: linha importada de planilha) — evita mostrar
@@ -788,8 +797,10 @@ function abrirDrw(id){
     `<div><b>Nº Auto:</b> ${_e(d.numero_auto)} &nbsp;·&nbsp; <b>Data:</b> ${_dBR(d.data_relatorio||d.data_auto)}</div>`+
     `<div><b>Município (fiscalização):</b> ${_e(tituloMil(d.municipio)||'—')}</div>`+
     `<div><b>Grupamento:</b> ${_e(d.grupamento||'—')}</div>`+
+    (d.apoio_externo ? `<div style="margin:6px 0;background:rgba(197,107,122,.15);border:1px solid #c56b7a;border-radius:6px;padding:6px 8px;font-size:12px"><b style="color:#c56b7a">🤝 Auto de APOIO</b> — lavrado em município da 3ª Cia por militar de outra Cia. Lotação no GAIA: <b>${_e(d.unidade_responsavel||'—')}</b>. A 3ª Cia é responsável pelos trâmites.</div>` : '')+
     `<div><b>REDS:</b> ${_e(d.numero_reds||'—')}</div>`+
     `<div><b>Militares:</b> ${_e(_militaresLongo(d))||'—'}</div>`+
+    (d.nome_operacao ? `<div><b>Operação vinculada:</b> ${_e(d.nome_operacao)}</div>` : '')+
     (g
       ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">`
         + `<b style="color:var(--gold-light)">📋 No auto (GAIA · oficial)</b>`
@@ -1092,6 +1103,9 @@ function exportarExcel(){
     'Nº PM': d.nr_pm||'',
     'Militar': tituloMil(d.origem_militar)||_militaresLongo(d),
     'Grupamento': d.grupamento||'',
+    'Operação vinculada': d.nome_operacao||'',
+    'Apoio (outra Cia)': d.apoio_externo?'Sim':'',
+    'Unidade Responsável (GAIA)': d.apoio_externo?(d.unidade_responsavel||''):'',
     'Nº do Auto de Infração': d.numero_auto||'',
     'Data do Auto': _dBR(d.data_auto||d.data_relatorio),
     'Nº do REDS': d.numero_reds||'',

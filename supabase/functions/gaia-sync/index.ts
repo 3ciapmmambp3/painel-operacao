@@ -192,12 +192,16 @@ Deno.serve(async (req) => {
       const tk = await gaiaLoginCached(me.matricula, cred.cpf, senha);
       if (!tk) return json(502, { erro: "Login no GAIA falhou (senha pode ter mudado — recadastre)." });
 
-      // escopo "bpm" = relatório das 7 Cias (BPM MAmb) só para o comparativo da GDO;
+      // escopo "bpm"  = relatório das 7 Cias (BPM MAmb), abas ENXUTAS → comparativo da GDO;
+      // escopo "apoio"= mesmo BPM inteiro (218), porém abas COMPLETAS → autos de
+      //                 infração lavrados em municípios da 3ª Cia por militares de
+      //                 OUTRAS Cias (apoio em operação), que o 221 não traz.
       // qualquer outro valor mantém o padrão da 3ª Cia (221). Backward-compatible.
       const escopo = String(body?.escopo || "");
-      const unidade = escopo === "bpm" ? UNIDADE_BPM : UNIDADE;
-      if (escopo === "bpm" && !unidade) return json(400, { erro: "GAIA_UNIDADE_BPM não configurada na função (defina o id da unidade BPM MAmb)." });
-      const light = escopo === "bpm";   // relatório enxuto p/ o comparativo das 7 Cias
+      const isBpm = escopo === "bpm" || escopo === "apoio";
+      const unidade = isBpm ? UNIDADE_BPM : UNIDADE;
+      if (isBpm && !unidade) return json(400, { erro: "GAIA_UNIDADE_BPM não configurada na função (defina o id da unidade BPM MAmb)." });
+      const light = escopo === "bpm";   // só o comparativo das 7 Cias é enxuto; apoio precisa das abas completas
       let ticket = String(body?.ticket || "");
       if (acao === "sincronizar" && !ticket) {
         const de = validaData(body?.de, `${hojeBRT().slice(0, 4)}-01-01`);
