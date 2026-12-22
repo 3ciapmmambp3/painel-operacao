@@ -360,7 +360,7 @@
       <div class="card">
         <div class="row-actions" style="justify-content:space-between;margin-bottom:12px;align-items:center;">
           <div><h3 id="ct-titulo" style="margin:0;">Férias Anuais</h3><div class="miut" id="ct-sub">Lista de controle no formato da planilha da P1 — por antiguidade.</div></div>
-          <div class="row-actions">
+          <div class="row-actions" id="ct-acoes">
             <button class="btn-gold" onclick="novoPedidoTipo()">+ Novo lançamento</button>
             <label class="btn-outline" style="cursor:pointer;">⬆ Importar planilha
               <input type="file" id="ct-imp" accept=".xlsx,.xls" style="display:none;" onchange="importarFerias(this)">
@@ -376,8 +376,8 @@
           <button class="ct-chip" data-sit="APROVADO_PEL" onclick="ctSetSit('APROVADO_PEL')">Aprov. Pelotão</button>
         </div>
         <div class="grid" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));">
-          <div class="fld"><label>Pelotão</label><select id="ct-pel" onchange="renderControle()"><option value="">Todos os pelotões</option></select></div>
-          <div class="fld"><label>Fração / GP</label><select id="ct-gp" onchange="renderControle()"><option value="">Todos os grupamentos</option></select></div>
+          <div class="fld" id="ct-fld-pel"><label>Pelotão</label><select id="ct-pel" onchange="renderControle()"><option value="">Todos os pelotões</option></select></div>
+          <div class="fld" id="ct-fld-gp"><label>Fração / GP</label><select id="ct-gp" onchange="renderControle()"><option value="">Todos os grupamentos</option></select></div>
           <div class="fld"><label>Exercício (ref.)</label><select id="ct-exerc" onchange="renderControle()"><option value="">Todos</option></select></div>
           <div class="fld"><label>Período</label><select id="ct-periodo" onchange="renderControle()"><option value="">Todos os períodos</option></select></div>
           <div class="fld"><label>Busca (nome/Nº)</label><input id="ct-busca" placeholder="nome ou 000.000-0" oninput="ctBuscaMask(this)"></div>
@@ -386,7 +386,7 @@
           <table id="tbl-ct">
             <thead><tr>
               <th>#</th><th>Militar</th><th>Fração / GP</th>
-              <th class="col-ano">Exerc.</th><th>Dias</th><th>Início</th><th>Término</th><th>Situação</th><th>Ações</th>
+              <th class="col-ano">Exerc.</th><th>Dias</th><th>Início</th><th>Término</th><th>Situação</th><th id="ct-th-acoes">Ações</th>
             </tr></thead>
             <tbody id="tbody-ct"><tr><td colspan="9"><div class="empty">Carregando…</div></td></tr></tbody>
           </table>
@@ -1506,7 +1506,7 @@ function renderControle(){
       <td style="white-space:nowrap;">${x?fmtBR(x.ini):'—'}</td>
       <td style="white-space:nowrap;">${x?fmtBR(x.fim):'—'}</td>
       <td>${tagSit(r.situacao)}</td>
-      <td style="white-space:nowrap;text-align:right;">${primeira?`<button class="minibtn ico" title="Editar" onclick="editarPedido('${r.id}')">✏️</button>
+      <td style="white-space:nowrap;text-align:right;">${(primeira && !soLeituraGp())?`<button class="minibtn ico" title="Editar" onclick="editarPedido('${r.id}')">✏️</button>
         <button class="minibtn ico" title="Validar / definir período" onclick="abrirValidar('${r.id}')">✔️</button>
         <button class="minibtn ico del" title="Excluir" onclick="excluirPedido('${r.id}')">🗑️</button>`:''}</td>
     </tr>`;
@@ -2718,9 +2718,33 @@ function mostrarTela(tela){
   const mt=document.getElementById('mil-titulo'); if(mt) mt.style.display='none';   // o rótulo da aba já indica
   const lbl=document.querySelector('.yr label'); if(lbl) lbl.textContent = crono?'Ano do cronograma':((mil||prem)?'Ano':'Ano de gozo');
   if(mil){ try{ milBoot(); }catch(e){} return; }
-  if(tram){ const pa=document.getElementById('panel-aprovar'); if(pa) pa.classList.add('active'); try{ aprovarBoot(); }catch(e){} return; }
+  if(tram){
+    if(soLeituraGp()){
+      // Cmt GP / Admin GP (só leitura): lista simples "quando cada um estará de
+      // férias", no estilo do Controle Anuais, recortada ao grupamento (backend).
+      const pc=document.getElementById('panel-controle'); if(pc) pc.classList.add('active');
+      try{ entrarConsultaGp(); }catch(e){}
+    } else {
+      const pa=document.getElementById('panel-aprovar'); if(pa) pa.classList.add('active'); try{ aprovarBoot(); }catch(e){}
+    }
+    return;
+  }
   if(prem){ const pp=document.getElementById('panel-premio_manif'); if(pp) pp.classList.add('active'); try{ carregarPremioManif(); }catch(e){} return; }
   abrirTab(crono?'crono':'anuais');
+}
+// Visão SÓ-LEITURA do grupamento (Cmt GP / Admin GP): reusa o panel-controle,
+// já recortado ao grupamento pelo backend (ferias_controle_listar/v_cmtgp), e
+// esconde o cromo de gestão da P1 — fica só a lista "quando cada um vai de férias".
+function entrarConsultaGp(){
+  ctModo='ANUAL'; ctSit='';
+  const _h=document.getElementById('ct-titulo'); if(_h) _h.textContent='Férias do meu Grupamento';
+  const _s=document.getElementById('ct-sub');    if(_s) _s.textContent='Quando cada militar do seu grupamento estará de férias — consulta (para a escala).';
+  const _a=document.getElementById('ct-acoes');  if(_a) _a.style.display='none';       // sem Novo/Importar/Exportar
+  const _fp=document.getElementById('ct-fld-pel'); if(_fp) _fp.style.display='none';    // escopo já é o grupamento
+  const _fg=document.getElementById('ct-fld-gp');  if(_fg) _fg.style.display='none';
+  const _th=document.getElementById('ct-th-acoes'); if(_th) _th.textContent='';          // coluna Ações vazia (só leitura)
+  document.querySelectorAll('#ct-chips .ct-chip').forEach(b=>b.classList.toggle('active', b.dataset.sit===''));
+  carregarControle();
 }
 function abrirTab(t){
   const painelId = (t==='anuais'||t==='premio') ? 'controle' : t;
@@ -2749,10 +2773,6 @@ let apTotals={};
 function apRot(p){ return /^\d+$/.test(String(p))?('Pelotão '+p):p; }
 async function aprovarBoot(){
   const sel=document.getElementById('ap-pel');
-  const _ins=document.getElementById('ap-instru');
-  if(_ins) _ins.textContent = soLeituraGp()
-    ? 'Consulta das férias do seu grupamento — todos os militares e seus períodos, para a confecção da escala.'
-    : 'Organize os períodos de cada militar (por antiguidade) e acompanhe o percentual do pelotão. Valide quando terminar.';
   if(ehCmtEscopo){
     try{ const info=await rpc('ferias_meu_pelotao_info',{p_token:sessao.token}); apTotals[info.pelotao]=info.total;
       sel.innerHTML=`<option value="${esc(info.pelotao||'')}">${esc(apRot(info.pelotao||'—'))}</option>`; sel.disabled=true; }catch(e){}
@@ -2912,15 +2932,12 @@ function aprovarRender(){
     const opsTxt=parcelasTxt(p);
     const fin=(p.parcelas||[]).length?('<span style="display:flex;gap:4px;flex-wrap:wrap;">'+(p.parcelas||[]).map(_chip).join('')+'</span>'):'<span class="miut">a definir</span>';
     const pend = p.situacao==='PENDENTE';
-    const acoes = soLeituraGp()
-      ? '<span class="miut">consulta</span>'   // Cmt GP / Admin GP: só leitura
-      : `${podeP1()?`<button class="minibtn ico" title="Alterar" onclick="editarPedido('${p.id}')">✏️</button>`:''}<button class="minibtn ico" title="Definir período / validar" onclick="abrirValidar('${p.id}')">✔️</button>${podeP1()?`<button class="minibtn ico del" title="Excluir" onclick="excluirPedido('${p.id}')">🗑️</button>`:''}`;
     return `<tr${pend?' style="background:rgba(255,179,0,.13);box-shadow:inset 3px 0 0 #ffb300;"':''}><td class="miut">${i+1}</td>
       <td style="min-width:220px;"><b>${esc(m.pg||'')} ${esc(m.nome||m.guerra||'')}</b><div class="miut">${esc(m.matricula||'')}${m.guerra&&m.guerra!==m.nome?' · '+esc(m.guerra):''}</div></td>
       <td style="font-size:11.5px;">${opsTxt}</td>
       <td style="font-size:12px;color:var(--text-white);">${fin}</td>
       <td>${tagSit(p.situacao)}</td>
-      <td style="white-space:nowrap;text-align:right;">${acoes}</td></tr>`;
+      <td style="white-space:nowrap;text-align:right;">${podeP1()?`<button class="minibtn ico" title="Alterar" onclick="editarPedido('${p.id}')">✏️</button>`:''}<button class="minibtn ico" title="Definir período / validar" onclick="abrirValidar('${p.id}')">✔️</button>${podeP1()?`<button class="minibtn ico del" title="Excluir" onclick="excluirPedido('${p.id}')">🗑️</button>`:''}</td></tr>`;
   }).join('');
 }
 let ehCmtEscopo=false;   // CMT Pelotão/Grupamento (não Aux P1)
