@@ -7,6 +7,7 @@
 (function(){
   'use strict';
   var ITEMS=[
+    {f:'gdo.html',              acc:'#b07aa1', ic:'📊', t:'Painel GDO',             d:'Visão geral · indicadores'},
     {f:'gdo-mensal.html',       acc:'#c9a84a', ic:'📅', t:'Quadro Mensal',          d:'Visão GAV / POE por mês'},
     {f:'gdo-criminal.html',     acc:'#e15759', ic:'📉', t:'Monitoramento Criminal', d:'MV · CVPE · CVPA · IF'},
     {f:'gdo-apreensoes.html',   acc:'#59a14f', ic:'🪖', t:'Apreensões & Prisões',   d:'Prisões · armas · veículos'},
