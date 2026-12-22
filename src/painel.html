@@ -18,6 +18,7 @@
   <script src="assets/kml_data.js"></script>
   <script src="assets/ibge_data.js"></script>
   <script src="assets/uc_data.js"></script>
+  <script src="camadas-overlay.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -1229,7 +1230,7 @@ window.addEventListener('load', function(){
         Escolha o formato em que você tem a coordenada e digite apenas os números — sem símbolos de grau, minuto, segundo ou vírgula.
         Também é possível clicar diretamente no mapa para consultar um ponto.
         A classificação é feita com base na camada "Área Urbana IBGE 2022" já utilizada no restante do sistema.
-        O contorno <span style="color:#43a047;font-weight:700;">verde</span> no mapa mostra as Unidades de Conservação já cadastradas — ainda em fase de mapeamento (nem todas estão disponíveis).
+        Use o controle de <b>camadas</b> (canto superior direito do mapa) para ligar/desligar: 🏞️ Unidades de Conservação (base oficial IDE/SISEMA-MG — Estaduais, Federais e Municipais), 🌳 Biomas, 🏛️ Limites de municípios e 🟣 Contorno das 7 Cias.
       </div>
 
       <!-- Seletor de formato -->
@@ -7837,19 +7838,29 @@ function _cuInitMapa(){
   _cuCamadaIbgeLayer = L.layerGroup().addTo(_cuMapaLeaflet);
   _desenharCamadaIbge(_cuCamadaIbgeLayer, 'claro');
 
-  /* Camada Unidades de Conservação — contorno verde, sempre visível junto
-     com a de Área Urbana. Só mostra as UCs já cadastradas em UC_DATA. */
+  /* Camada Unidades de Conservação (oficial IDE/SISEMA-MG — Estaduais, Federais
+     e Municipais) + Zona de Amortecimento, desenhadas no MESMO grupo e
+     controladas por um único checkbox. Ligada por padrão, como antes. */
   _cuCamadaUcLayer = L.layerGroup().addTo(_cuMapaLeaflet);
   _desenharCamadaUc(_cuCamadaUcLayer);
-
-  /* Camada Zona de Amortecimento — contorno laranja tracejado, categoria
-     separada da UC em si (propositalmente, pra não confundir as duas). */
-  _cuCamadaUcAmortecimentoLayer = L.layerGroup().addTo(_cuMapaLeaflet);
-  _desenharCamadaUcAmortecimento(_cuCamadaUcAmortecimentoLayer);
 
   _mapaAdicionarSeletorCamadas(_cuMapaLeaflet, camadasCu, 'claro', (key) => {
     _desenharCamadaIbge(_cuCamadaIbgeLayer, key);
   });
+
+  /* Camadas de referência extras (Biomas, Limites de municípios, Contorno das
+     Cias) — desligadas por padrão; carregam sob demanda ao serem ligadas. */
+  _cuCamadaBiomasLayer = L.layerGroup();
+  _cuCamadaMunLayer    = L.layerGroup();
+  _cuCamadaCiasLayer   = L.layerGroup();
+  _cuLazyOverlays(_cuMapaLeaflet, [[_cuCamadaBiomasLayer,'biomas'],[_cuCamadaMunLayer,'municipios'],[_cuCamadaCiasLayer,'cias']]);
+  L.control.layers(null, {
+    '🏙️ Área Urbana IBGE':       _cuCamadaIbgeLayer,
+    '🏞️ Unidades de Conservação': _cuCamadaUcLayer,
+    '🌳 Biomas':                  _cuCamadaBiomasLayer,
+    '🏛️ Limites de municípios':   _cuCamadaMunLayer,
+    '🟣 Contorno das 7 Cias':     _cuCamadaCiasLayer
+  }, { collapsed:true, position:'topright' }).addTo(_cuMapaLeaflet);
 
   /* Camada Pelotões/Grupamentos — DESATIVADA temporariamente (estava causando
      instabilidade no mapa). O layerGroup continua existindo vazio para não quebrar
@@ -8026,36 +8037,67 @@ function _desenharCamadaIbge(layerGroup, camadaKey){
   console.log('[_desenharCamadaIbge] polígonos:', nOk, '| erros:', nErro, '| camada:', camadaKey);
 }
 
-// Desenha os contornos das Unidades de Conservação já cadastradas (UC_DATA)
-// num layerGroup próprio — mesmo princípio da camada de Área Urbana IBGE.
+/* Carregamento sob demanda das camadas de referência: cada camada só busca o
+   seu geojson (via CamadasAmbientais.fill) na 1ª vez que é marcada no controle
+   de camadas. pares = [[layerGroup, chave], ...]. */
+function _cuLazyOverlays(map, pares){
+  if(!map || !pares) return;
+  map.on('overlayadd', function(e){
+    for(var i=0;i<pares.length;i++){
+      var grp = pares[i][0], key = pares[i][1];
+      if(e.layer === grp && window.CamadasAmbientais && grp.getLayers && !grp.getLayers().length){
+        CamadasAmbientais.fill(key, grp);
+      }
+    }
+  });
+}
+
+// Desenha as Unidades de Conservação no layerGroup: a Zona de Amortecimento
+// (dados locais) + as UCs OFICIAIS completas (uc_mamb.geojson — Estaduais,
+// Federais e Municipais do IDE/SISEMA-MG, 385 UCs). Carrega o geojson sob
+// demanda; se falhar, cai no conjunto reduzido local (UC_DATA).
 function _desenharCamadaUc(layerGroup){
   layerGroup.clearLayers();
+  _desenharCamadaUcAmortecimento(layerGroup, false);  // amortecimento junto, sem limpar
+  if(window.CamadasAmbientais){
+    CamadasAmbientais.load('uc').then(function(d){
+      if(typeof L === 'undefined') return;
+      L.geoJSON(d, {
+        style: function(){ return { color:'#00e676', weight:1.4, opacity:0.9, fillColor:'#00e676', fillOpacity:0.12 }; },
+        onEachFeature: function(f, lyr){
+          var p = (f && f.properties) || {};
+          lyr.bindTooltip('🏞️ ' + (p.nome||'UC') + (p.esfera?(' — '+p.esfera):'') + (p.categoria?(' ('+p.categoria+')'):''),
+            {sticky:true, className:'leaflet-tooltip-pel'});
+        }
+      }).addTo(layerGroup);
+    }).catch(function(e){ console.warn('[_desenharCamadaUc] UC oficial indisponível; usando UC_DATA', e); _desenharCamadaUcFallback(layerGroup); });
+  } else {
+    _desenharCamadaUcFallback(layerGroup);
+  }
+}
+
+// Fallback: desenha as poucas UCs locais (UC_DATA) caso o geojson oficial falhe.
+function _desenharCamadaUcFallback(layerGroup){
   if(typeof UC_DATA === 'undefined' || !UC_DATA.length) return;
   const estilo = { color:'#2e7d32', weight:2, opacity:0.85, fillColor:'#43a047', fillOpacity:0.18 };
-  let nOk=0, nErro=0;
   UC_DATA.forEach(uc => {
     const polys = uc.multiPoly ? uc.poly : [uc.poly];
     polys.forEach(poly => {
       try{
         if(!Array.isArray(poly) || poly.length < 3) return;
-        const latlngs = poly
-          .map(p => [p[1], p[0]])
-          .filter(([lat,lng]) => Number.isFinite(lat) && Number.isFinite(lng));
+        const latlngs = poly.map(p => [p[1], p[0]]).filter(([lat,lng]) => Number.isFinite(lat) && Number.isFinite(lng));
         if(latlngs.length < 3) return;
-        L.polygon(latlngs, estilo)
-          .bindTooltip(`🌿 ${uc.nome} (${uc.categoria})`, {sticky:true, className:'leaflet-tooltip-pel'})
-          .addTo(layerGroup);
-        nOk++;
-      }catch(err){ nErro++; }
+        L.polygon(latlngs, estilo).bindTooltip(`🌿 ${uc.nome} (${uc.categoria})`, {sticky:true, className:'leaflet-tooltip-pel'}).addTo(layerGroup);
+      }catch(err){}
     });
   });
-  console.log('[_desenharCamadaUc] polígonos:', nOk, '| erros:', nErro);
 }
 
 // Desenha a Zona de Amortecimento (entorno das UCs) — cor laranja, propositalmente
 // diferente do verde da UC, pra não confundir as duas coisas visualmente.
-function _desenharCamadaUcAmortecimento(layerGroup){
-  layerGroup.clearLayers();
+// limpar=false permite desenhar no mesmo grupo das UCs sem apagar o que já tem.
+function _desenharCamadaUcAmortecimento(layerGroup, limpar){
+  if(limpar !== false) layerGroup.clearLayers();
   if(typeof UC_AMORTECIMENTO_DATA === 'undefined' || !UC_AMORTECIMENTO_DATA.length) return;
   const estilo = { color:'#ff9800', weight:2, opacity:0.7, fillColor:'#ff9800', fillOpacity:0.08, dashArray:'6,4' };
   let nOk=0, nErro=0;
@@ -8081,9 +8123,16 @@ function _desenharCamadaUcAmortecimento(layerGroup){
 let _cuPropPontosLayer = null;
 let _cuCamadaPelGrupLayer = null;   /* mapa principal: camada de polígonos pelotão/grupamento */
 let _cuCamadaIbgeLayer = null;      /* mapa principal: camada Área Urbana IBGE (cor dinâmica) */
-let _cuCamadaUcLayer = null;        /* mapa principal: camada Unidades de Conservação */
-let _cuCamadaUcAmortecimentoLayer = null; /* mapa principal: camada Zona de Amortecimento */
+let _cuCamadaUcLayer = null;        /* mapa principal: camada Unidades de Conservação (+ amortecimento) */
+let _cuCamadaUcAmortecimentoLayer = null; /* (legado — amortecimento agora vai junto no grupo de UC) */
+let _cuCamadaBiomasLayer = null;    /* mapa principal: camada Biomas */
+let _cuCamadaMunLayer = null;       /* mapa principal: camada Limites de municípios */
+let _cuCamadaCiasLayer = null;      /* mapa principal: camada Contorno das 7 Cias */
 let _cuFsCamadaIbgeLayer = null;    /* tela cheia: idem */
+let _cuFsCamadaUcLayer = null;      /* tela cheia: camada Unidades de Conservação (+ amortecimento) */
+let _cuFsCamadaBiomasLayer = null;  /* tela cheia: Biomas */
+let _cuFsCamadaMunLayer = null;     /* tela cheia: Limites de municípios */
+let _cuFsCamadaCiasLayer = null;    /* tela cheia: Contorno das 7 Cias */
 let _cuFsCamadaPelGrupLayer = null; /* tela cheia: idem */
 let _cuPropPontosCarregados = false;
 let _cuPropDadosCache = [];   /* property_information */
@@ -8401,6 +8450,21 @@ function cuAbrirTelaCheia(){
       _desenharCamadaIbge(_cuFsCamadaIbgeLayer, key);
     });
 
+    /* Camadas de referência também na tela cheia (mesmo conjunto do mapa normal) */
+    _cuFsCamadaUcLayer     = L.layerGroup().addTo(_cuFsMapaLeaflet);  // UC + amortecimento, ligada
+    _desenharCamadaUc(_cuFsCamadaUcLayer);
+    _cuFsCamadaBiomasLayer = L.layerGroup();
+    _cuFsCamadaMunLayer    = L.layerGroup();
+    _cuFsCamadaCiasLayer   = L.layerGroup();
+    _cuLazyOverlays(_cuFsMapaLeaflet, [[_cuFsCamadaBiomasLayer,'biomas'],[_cuFsCamadaMunLayer,'municipios'],[_cuFsCamadaCiasLayer,'cias']]);
+    L.control.layers(null, {
+      '🏙️ Área Urbana IBGE':       _cuFsCamadaIbgeLayer,
+      '🏞️ Unidades de Conservação': _cuFsCamadaUcLayer,
+      '🌳 Biomas':                  _cuFsCamadaBiomasLayer,
+      '🏛️ Limites de municípios':   _cuFsCamadaMunLayer,
+      '🟣 Contorno das 7 Cias':     _cuFsCamadaCiasLayer
+    }, { collapsed:true, position:'topright' }).addTo(_cuFsMapaLeaflet);
+
     _cuFsCamadaPelGrupLayer = L.layerGroup().addTo(_cuFsMapaLeaflet);
     _cuFsMapaLeaflet.invalidateSize(false);
 
@@ -8605,6 +8669,23 @@ function _cuPontoEmAreaUrbana(lat, lng){
 // (cada uma precisa do respectivo arquivo KML/KMZ) — "não encontrou" pode
 // significar "está fora" OU "essa UC ainda não foi cadastrada".
 function _cuPontoEmUC(lat, lng){
+  // Preferência: UCs oficiais completas (uc_mamb.geojson), se já carregadas.
+  var gj = window.CamadasAmbientais && CamadasAmbientais.data('uc');
+  if(gj && gj.features && gj.features.length){
+    for(const f of gj.features){
+      const g = f.geometry; if(!g) continue;
+      const polys = (g.type === 'MultiPolygon') ? g.coordinates : [g.coordinates];
+      for(const poly of polys){
+        const anel = poly && poly[0];  // anel externo [lng,lat]
+        if(Array.isArray(anel) && anel.length >= 3 && _cuPontoEmPoligono(lat, lng, anel)){
+          const p = f.properties || {};
+          return { nome:p.nome, categoria:p.categoria, municipios:(p.municipios || '—'), esfera:p.esfera };
+        }
+      }
+    }
+    return null;
+  }
+  // Fallback: conjunto local reduzido (UC_DATA)
   if(typeof UC_DATA === 'undefined' || !UC_DATA.length) return null;
   for(const uc of UC_DATA){
     if(uc.multiPoly){
@@ -8728,10 +8809,10 @@ function consultaUrbRurConsultar(){
       ucEl.style.borderColor = 'var(--border)';
       ucBadgeEl.style.background = '#333';
       ucBadgeEl.style.color = '#aaa';
-      ucBadgeEl.textContent = '— Fora das UC cadastradas';
+      ucBadgeEl.textContent = '— Fora de Unidade de Conservação';
       document.getElementById('cu-resultado-uc-nome').textContent = '';
       document.getElementById('cu-resultado-uc-detalhe').textContent =
-        `Não está dentro de nenhuma das Unidades de Conservação já mapeadas neste sistema (${UC_DATA.length} de ~95). Pode estar fora de UC, ou dentro de uma que ainda não foi cadastrada aqui.`;
+        'O ponto não cai em nenhuma Unidade de Conservação Estadual, Federal ou Municipal da base oficial (IDE/SISEMA-MG).';
     }
   }
 
