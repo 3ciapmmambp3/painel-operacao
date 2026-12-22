@@ -242,6 +242,11 @@
     <div class="sec" id="t-pizza">🥧 Distribuição por Cia</div>
     <div class="card"><div id="g-pizza"></div></div>
   </div>
+
+  <div style="margin-top:18px">
+    <div class="sec" id="t-evol">📈 Evolução mensal</div>
+    <div class="card"><div id="g-evol"></div></div>
+  </div>
 </div>
 
 <div id="metas-modal"><div class="modal-box">
@@ -328,6 +333,7 @@ async function carregar(){
     CIAS=[...new Set(rows.map(x=>x.cia))].sort((a,b)=>ciaOrd(a)-ciaOrd(b)||a.localeCompare(b));
     DADOS={rows,met,di:j.data_ini,df:j.data_fim,ano:j.ano};
     montarCiaChips(); montarPelGp(); renderPeriodo(); render();
+    carregarEvol(anoRef());                           // evolução mensal (ano todo, cache por ano)
   }catch(e){
     if(seq!==REQ) return;
     document.getElementById('matriz').innerHTML='<div class="empty">Não foi possível carregar: '+(e.message||e)+'<br><span class="muted">Rode a migration db/295 e carregue os dados (enviar_supabase.py).</span></div>';
@@ -424,7 +430,36 @@ function render(){
     if(window.GDOCharts) GDOCharts.donut(document.getElementById('g-pizza'),
       ciasAtivas().map(c=>({label:ciaCurta(c), value:valCiaInd(c,SEL), color:corCia(c)})), {fmt:fmt}); }
 
+  renderEvol();
   pintarMapa();
+}
+
+// evolução mensal (ano todo) do indicador em foco — RPC gdo_evolucao_mensal (cache por ano)
+let EVOL=null, EVOL_ANO=null;
+async function carregarEvol(ano){
+  if(EVOL_ANO===ano && EVOL){ renderEvol(); return; }
+  try{
+    const r=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/gdo_evolucao_mensal`,{method:'POST',headers:H,
+      body:JSON.stringify({p_token:sessao.token,p_ano:ano})});
+    const j=await r.json();
+    EVOL = (r.ok&&j&&j.ok) ? (j.linhas||[]).map(l=>({cia:l.cia,pel:l.pel,gp:l.gp,mes:+l.mes,indicador:l.indicador,valor:Number(l.valor)||0})) : [];
+    EVOL_ANO=ano;
+  }catch(e){ EVOL=[]; EVOL_ANO=ano; }
+  renderEvol();
+}
+function renderEvol(){
+  const el=document.getElementById('g-evol'); if(!el) return;
+  const esc=escopoTxt(), i=IND.find(x=>x.c===SEL)||{}, tt=document.getElementById('t-evol');
+  if(tt) tt.textContent='📈 Evolução mensal — '+((i.ic?i.ic+' ':'')+(i.n||SEL))+(EVOL_ANO?(' ('+EVOL_ANO+')'):'')+(esc?(' · '+esc):'');
+  if(!window.GDOCharts) return;
+  if(EVOL===null){ el.innerHTML='<div class="loading">Carregando…</div>'; return; }
+  const a=Array(12).fill(0);
+  EVOL.forEach(r=>{ if(r.indicador!==SEL) return;
+    if(!(CIASEL.size===0||CIASEL.has(r.cia))) return;
+    if(!(PELSEL===''||String(r.pel||'')===PELSEL)) return;
+    if(!(GPSEL===''||String(r.gp||'')===GPSEL)) return;
+    if(r.mes>=1&&r.mes<=12) a[r.mes-1]+=r.valor; });
+  GDOCharts.linha(el, a, {fmt:fmt});
 }
 
 // ───────── filtro de Cias ─────────
