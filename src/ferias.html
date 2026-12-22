@@ -194,7 +194,7 @@
       <div class="card">
         <div class="row-actions" style="align-items:flex-end;gap:12px;margin-bottom:6px;">
           <div class="fld" style="max-width:220px;"><label>Pelotão</label><select id="ap-pel" onchange="aprovarRender()"></select></div>
-          <div class="miut">Organize os períodos de cada militar (por antiguidade) e acompanhe o percentual do pelotão. Valide quando terminar.</div>
+          <div class="miut" id="ap-instru">Organize os períodos de cada militar (por antiguidade) e acompanhe o percentual do pelotão. Valide quando terminar.</div>
         </div>
         <div id="ap-pct"></div>
       </div>
@@ -733,6 +733,10 @@ function podeP1(){
 }
 function podeAprovarPel(){ const fx=_fx(); return sessao.nivel_acesso==='admin_pelotao' || (/(CMT|COMANDANTE)/.test(fx) && /PEL/.test(fx)); }
 function podeAprovarGp(){ const fx=_fx(); return sessao.nivel_acesso==='admin_gp' || (/(CMT|COMANDANTE)/.test(fx) && /(GP|GRUPAMENTO)/.test(fx)); }
+// Cmt de Grupamento (função "CMT GP") ou perfil "Admin GP" que NÃO é P1/Comando
+// nem Cmt de Pelotão → VISÃO SOMENTE LEITURA do próprio grupamento (p/ escala).
+// Vê todos os militares do grupamento e suas férias, mas não valida/edita/exclui.
+function soLeituraGp(){ return podeAprovarGp() && !podeP1() && !podeAprovarPel(); }
 
 // ── ano ──
 const ANO_ATUAL = new Date().getFullYear();
@@ -2745,6 +2749,10 @@ let apTotals={};
 function apRot(p){ return /^\d+$/.test(String(p))?('Pelotão '+p):p; }
 async function aprovarBoot(){
   const sel=document.getElementById('ap-pel');
+  const _ins=document.getElementById('ap-instru');
+  if(_ins) _ins.textContent = soLeituraGp()
+    ? 'Consulta das férias do seu grupamento — todos os militares e seus períodos, para a confecção da escala.'
+    : 'Organize os períodos de cada militar (por antiguidade) e acompanhe o percentual do pelotão. Valide quando terminar.';
   if(ehCmtEscopo){
     try{ const info=await rpc('ferias_meu_pelotao_info',{p_token:sessao.token}); apTotals[info.pelotao]=info.total;
       sel.innerHTML=`<option value="${esc(info.pelotao||'')}">${esc(apRot(info.pelotao||'—'))}</option>`; sel.disabled=true; }catch(e){}
@@ -2904,12 +2912,15 @@ function aprovarRender(){
     const opsTxt=parcelasTxt(p);
     const fin=(p.parcelas||[]).length?('<span style="display:flex;gap:4px;flex-wrap:wrap;">'+(p.parcelas||[]).map(_chip).join('')+'</span>'):'<span class="miut">a definir</span>';
     const pend = p.situacao==='PENDENTE';
+    const acoes = soLeituraGp()
+      ? '<span class="miut">consulta</span>'   // Cmt GP / Admin GP: só leitura
+      : `${podeP1()?`<button class="minibtn ico" title="Alterar" onclick="editarPedido('${p.id}')">✏️</button>`:''}<button class="minibtn ico" title="Definir período / validar" onclick="abrirValidar('${p.id}')">✔️</button>${podeP1()?`<button class="minibtn ico del" title="Excluir" onclick="excluirPedido('${p.id}')">🗑️</button>`:''}`;
     return `<tr${pend?' style="background:rgba(255,179,0,.13);box-shadow:inset 3px 0 0 #ffb300;"':''}><td class="miut">${i+1}</td>
       <td style="min-width:220px;"><b>${esc(m.pg||'')} ${esc(m.nome||m.guerra||'')}</b><div class="miut">${esc(m.matricula||'')}${m.guerra&&m.guerra!==m.nome?' · '+esc(m.guerra):''}</div></td>
       <td style="font-size:11.5px;">${opsTxt}</td>
       <td style="font-size:12px;color:var(--text-white);">${fin}</td>
       <td>${tagSit(p.situacao)}</td>
-      <td style="white-space:nowrap;text-align:right;">${podeP1()?`<button class="minibtn ico" title="Alterar" onclick="editarPedido('${p.id}')">✏️</button>`:''}<button class="minibtn ico" title="Definir período / validar" onclick="abrirValidar('${p.id}')">✔️</button>${podeP1()?`<button class="minibtn ico del" title="Excluir" onclick="excluirPedido('${p.id}')">🗑️</button>`:''}</td></tr>`;
+      <td style="white-space:nowrap;text-align:right;">${acoes}</td></tr>`;
   }).join('');
 }
 let ehCmtEscopo=false;   // CMT Pelotão/Grupamento (não Aux P1)
@@ -2925,11 +2936,14 @@ async function boot(){
       document.getElementById('sw-crono').style.display='none';
       const _swM=document.getElementById('sw-militar');  if(_swM) _swM.style.display='';
       const _swT=document.getElementById('sw-tramitar'); if(_swT) _swT.style.display='';
+      if(soLeituraGp() && _swT) _swT.textContent='📋 Férias do meu Grupamento';   // GP = consulta (não tramita)
       const _swP=document.getElementById('sw-premio');   if(_swP && podeAprovarPel()) _swP.style.display='';   // CMT de Pelotão valida a prêmio do seu pelotão
       document.getElementById('crono-titulo').style.display='none';
       document.getElementById('tabs-gestao').style.display='none';
       document.getElementById('tabs-crono').style.display='none';   // Tramitar agora é aba do alternador
-      document.getElementById('hero-sub').textContent='Suas férias e tramitação do seu escopo';
+      document.getElementById('hero-sub').textContent = soLeituraGp()
+        ? 'Suas férias e a consulta das férias do seu grupamento (para a escala)'
+        : 'Suas férias e tramitação do seu escopo';
       try{ cronograma=await rpc('ferias_cronograma_get',{p_token:sessao.token,p_ano:anoSel}); }catch(e){ cronograma=null; }
       mostrarTela('militar');   // abre em "Minhas férias" (1ª aba)
       return;
