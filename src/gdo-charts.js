@@ -28,7 +28,9 @@
       '.lnchart{width:100%;height:auto;}'+
       '.ln-x{fill:var(--text-hint);font-size:9px;}'+
       '.ln-v{fill:var(--text-muted);font-size:9px;font-weight:700;}'+
-      '.gdo-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;}'+
+      '.gdo-2col{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch;}'+
+      '.gdo-2col>div{display:flex;flex-direction:column;}'+
+      '.gdo-2col>div>.card{flex:1 1 auto;}'+
       '@media(max-width:860px){.gdo-2col{grid-template-columns:1fr;}}';
     (document.head||document.documentElement).appendChild(st);
   }
