@@ -29,6 +29,9 @@
     .chip{background:var(--bg-dark);color:var(--text-muted);border:1px solid var(--border);border-radius:7px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer;}
     .chip.on{background:var(--gold);color:#1a1000;border-color:var(--gold-border);}
     .chip.lim{border-style:dashed;color:var(--text-muted);}
+    .frow{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end;}
+    .fsel{background:var(--bg-dark);border:1px solid var(--border);border-radius:8px;color:var(--text-white);padding:8px 10px;font-size:13px;font-weight:700;min-width:120px;}
+    .fsel:disabled{opacity:.5;cursor:not-allowed;}
 
     .card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:16px 16px 10px;margin-bottom:16px;overflow:auto;}
     .sec{font-size:13px;font-weight:800;color:var(--gold);margin:0 0 12px;display:flex;align-items:center;gap:8px;}
@@ -101,6 +104,24 @@
       <div class="filtro-cap">Indicador</div>
       <div class="seg" id="ind-seg"></div>
     </div>
+    <div class="frow">
+      <div>
+        <div class="filtro-cap">Ano</div>
+        <select id="f-ano" class="fsel"></select>
+      </div>
+      <div>
+        <div class="filtro-cap">Cia</div>
+        <div class="chipset" id="cia-chips"></div>
+      </div>
+      <div>
+        <div class="filtro-cap">Pelotão</div>
+        <select id="f-pel" class="fsel" disabled title="Em breve — crimes são territoriais por município → Cia (sem quebra por pelotão)"><option>Todos</option></select>
+      </div>
+      <div>
+        <div class="filtro-cap">Grupamento</div>
+        <select id="f-grp" class="fsel" disabled title="Em breve — crimes são territoriais por município → Cia (sem quebra por grupamento)"><option>Todos</option></select>
+      </div>
+    </div>
     <div>
       <div class="filtro-cap">Mês (selecione um ou vários)</div>
       <div class="fbar">
@@ -170,6 +191,9 @@ let CRIMES=[];            // registros já normalizados
 let CIAS_COM_DADOS=new Set(); // nº das Cias que têm vínculo município→Cia (= têm dados de crime)
 let IND='CVPE';
 let MESSEL=new Set();     // vazio = acumulado do ano
+let CIASEL=new Set();     // vazio = todas as Cias
+let ANO_SEL=new Date().getFullYear();  // ano selecionado (filtro)
+const ciaAtiva = c => CIASEL.size===0 || CIASEL.has(c);
 
 const num = v => parseFloat(String(v==null?'':v).replace(',','.'))||0;
 const int = v => parseInt(v)||0;
@@ -181,8 +205,9 @@ function mesesSel(){ return MESSEL.size? [...MESSEL].sort((a,b)=>a-b) : [1,2,3,4
 // ───────── carregar ─────────
 async function carregarTudo(){
   try{
+    CRIMES=[]; CIAS_COM_DADOS.clear();
     // metas (7 Cias) + vínculo município→Cia + crimes
-    const ANO=new Date().getFullYear();
+    const ANO=ANO_SEL;
     const metas = await fetch(`${SB}/gdo_especializada_metas?ano=eq.${ANO}&select=*`,{headers:H}).then(r=>r.json());
     META={}; (metas||[]).forEach(m=>{ META[m.cia+'-'+m.indicador]=m; });
 
@@ -218,7 +243,7 @@ async function carregarTudo(){
     // default: último mês com dados
     if(!MESSEL.size){ const ms=CRIMES.filter(c=>c.rural&&!c.fora).map(c=>c.mes).filter(Boolean); if(ms.length) MESSEL.add(Math.max(...ms)); }
 
-    montarIndSeg(); montarMesChips(); render();
+    montarIndSeg(); montarMesChips(); montarCiaChips(); render();
     const nComDados=CIAS_COM_DADOS.size;
     document.getElementById('aviso-dados').innerHTML =
       '✅ <b>Dados de crime das 7 Cias</b> (extração BISP/REDS · zona rural · '+ANO+'). '+
@@ -253,7 +278,7 @@ function render(){
   const cfg=INDS[IND];
   document.getElementById('tab-titulo').textContent = cfg.icone+'  '+cfg.nome;
   const ms=mesesSel();
-  document.getElementById('periodo-line').textContent = 'Período: '+(MESSEL.size? ms.map(m=>MESNOME[m-1]).join(', ') : 'Acumulado do ano')+' · '+new Date().getFullYear();
+  document.getElementById('periodo-line').textContent = 'Período: '+(MESSEL.size? ms.map(m=>MESNOME[m-1]).join(', ') : 'Acumulado do ano')+' · '+ANO_SEL;
 
   // cabeçalho
   let h='<table class="mon"><thead><tr>'
@@ -266,6 +291,7 @@ function render(){
   cfg.subs.forEach(s=>tot.subs[s[0]]=0);
 
   for(let cia=1;cia<=7;cia++){
+    if(!ciaAtiva(cia)) continue;
     const pop=popCia(cia), meta=metaCia(cia), temDados=CIAS_COM_DADOS.has(cia);
     const sede=CIA_SEDE[cia]||'—';
     h+=`<tr class="${temDados?'':'pend'}">`
@@ -312,18 +338,18 @@ function render(){
 // pizza (nº de registros por Cia) + evolução mensal (ano todo) do indicador atual
 function renderCharts(){
   const cfg=INDS[IND];
-  const cias=[...CIAS_COM_DADOS].sort((a,b)=>a-b);
+  const cias=[...CIAS_COM_DADOS].filter(ciaAtiva).sort((a,b)=>a-b);
   const tp=document.getElementById('t-pizza-cr');
   if(tp) tp.textContent='🥧 Distribuição por Cia — '+cfg.nome+' (nº de registros)';
   if(window.GDOCharts) GDOCharts.donut(document.getElementById('g-pizza-cr'),
     cias.map(c=>({label:c+'ª Cia', value:agregarCia(c).total, color:CIA_COR[c]})), {fmt:fmt});
   // evolução mensal — ano todo (independe do filtro de mês), nº absoluto de registros
   const a=Array(12).fill(0);
-  CRIMES.forEach(c=>{ if(!c.rural||c.fora||!c.mes||c.mes<1||c.mes>12) return;
+  CRIMES.forEach(c=>{ if(!ciaAtiva(c.cia)||!c.rural||c.fora||!c.mes||c.mes<1||c.mes>12) return;
     const v = cfg.subs.length ? cfg.subs.reduce((s,x)=>s+(c.vals[x[2]]||0),0) : (c.vals[cfg.tot]||0);
     a[c.mes-1]+=v; });
   const tl=document.getElementById('t-linha-cr');
-  if(tl) tl.textContent='📈 Evolução mensal — '+cfg.nome+' ('+new Date().getFullYear()+', nº de registros)';
+  if(tl) tl.textContent='📈 Evolução mensal — '+cfg.nome+' ('+ANO_SEL+', nº de registros)';
   if(window.GDOCharts) GDOCharts.linha(document.getElementById('g-linha-cr'), a, {fmt:fmt});
 }
 
@@ -331,6 +357,7 @@ function renderGrafico(){
   const el=document.getElementById('grafico');
   const linhas=[];
   for(let cia=1;cia<=7;cia++){
+    if(!ciaAtiva(cia)) continue;
     const pop=popCia(cia), meta=metaCia(cia), temDados=CIAS_COM_DADOS.has(cia);
     const tx= temDados? taxa(agregarCia(cia).total,pop):null;
     linhas.push({cia,tx,meta,temDados});
@@ -366,14 +393,36 @@ function montarIndSeg(){
 }
 function montarMesChips(){
   const el=document.getElementById('mes-chips');
-  el.innerHTML=MESNOME.map((m,k)=>`<button class="chip ${MESSEL.has(k+1)?'on':''}" data-mes="${k+1}">${m}</button>`).join('');
+  el.innerHTML=`<button class="chip ${MESSEL.size===0?'on':''}" data-mall="1" title="Todos os meses (acumulado do ano)">Todos</button>`+
+    MESNOME.map((m,k)=>`<button class="chip ${MESSEL.has(k+1)?'on':''}" data-mes="${k+1}">${m}</button>`).join('');
+  el.querySelector('[data-mall]').addEventListener('click',()=>{ MESSEL.clear(); montarMesChips(); render(); });
   el.querySelectorAll('[data-mes]').forEach(b=>b.addEventListener('click',()=>{
     const m=+b.dataset.mes; if(MESSEL.has(m)) MESSEL.delete(m); else MESSEL.add(m);
+    if(MESSEL.size===12) MESSEL.clear();
     montarMesChips(); render();
   }));
 }
-document.getElementById('btn-limpar').addEventListener('click',()=>{ MESSEL.clear(); montarMesChips(); render(); });
+function montarCiaChips(){
+  const el=document.getElementById('cia-chips'); if(!el) return;
+  const cias=[...CIAS_COM_DADOS].sort((a,b)=>a-b);
+  el.innerHTML=`<button class="chip ${CIASEL.size===0?'on':''}" data-all="1" title="Todas as Cias (BPM MAmb)">Todas</button>`+
+    cias.map(c=>`<button class="chip ${CIASEL.has(c)?'on':''}" data-cia="${c}" title="${c}ª Cia — ${CIA_SEDE[c]||''}">${c}ª</button>`).join('');
+  el.querySelector('[data-all]').addEventListener('click',()=>{ CIASEL.clear(); montarCiaChips(); render(); });
+  el.querySelectorAll('[data-cia]').forEach(b=>b.addEventListener('click',()=>{
+    const c=+b.dataset.cia; if(CIASEL.has(c)) CIASEL.delete(c); else CIASEL.add(c);
+    if(CIASEL.size===cias.length) CIASEL.clear();
+    montarCiaChips(); render();
+  }));
+}
+document.getElementById('btn-limpar').addEventListener('click',()=>{ MESSEL.clear(); CIASEL.clear(); montarMesChips(); montarCiaChips(); render(); });
 
+// init: popular Ano e disparar a carga
+(function(){
+  const sel=document.getElementById('f-ano'); const y=new Date().getFullYear();
+  for(let a=y;a>=y-2;a--){ const o=document.createElement('option'); o.value=a; o.textContent=a; sel.appendChild(o); }
+  sel.value=y; ANO_SEL=y;
+  sel.addEventListener('change',()=>{ ANO_SEL=parseInt(sel.value)||y; MESSEL.clear(); CIASEL.clear(); carregarTudo(); });
+})();
 carregarTudo();
 </script>
 <script src="gdo-subnav.js"></script>
