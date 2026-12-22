@@ -1251,7 +1251,7 @@ window.addEventListener('load', function(){
         Escolha o formato em que você tem a coordenada e digite apenas os números — sem símbolos de grau, minuto, segundo ou vírgula.
         Também é possível clicar diretamente no mapa para consultar um ponto.
         A classificação é feita com base na camada "Área Urbana IBGE 2022" já utilizada no restante do sistema.
-        Use o controle de <b>camadas</b> (canto superior direito do mapa) para ligar/desligar: 🏞️ Unidades de Conservação (base oficial IDE/SISEMA-MG — Estaduais, Federais e Municipais), 🌳 Biomas, 🏛️ Limites de municípios e 🟣 Contorno das 7 Cias.
+        Use o controle de <b>camadas</b> (canto superior direito do mapa) para ligar/desligar: 🏞️ Unidades de Conservação (base oficial IDE/SISEMA-MG — Estaduais, Federais e Municipais), 🌳 Biomas, 🏛️ Limites de municípios, 🟣 Contorno das 7 Cias e as áreas de 🎖️ Pelotões / 🔰 Grupamentos (3ª Cia).
       </div>
 
       <!-- Seletor de formato -->
@@ -7874,13 +7874,18 @@ function _cuInitMapa(){
   _cuCamadaBiomasLayer = L.layerGroup();
   _cuCamadaMunLayer    = L.layerGroup();
   _cuCamadaCiasLayer   = L.layerGroup();
+  _cuCamadaPelLayer    = L.layerGroup();
+  _cuCamadaGpLayer     = L.layerGroup();
   _cuLazyOverlays(_cuMapaLeaflet, [[_cuCamadaBiomasLayer,'biomas'],[_cuCamadaMunLayer,'municipios'],[_cuCamadaCiasLayer,'cias']]);
+  _cuLazyDraw(_cuMapaLeaflet, [[_cuCamadaPelLayer, _cuDesenharPelotoes],[_cuCamadaGpLayer, _cuDesenharGrupamentos]]);
   L.control.layers(null, {
     '🏙️ Área Urbana IBGE':       _cuCamadaIbgeLayer,
     '🏞️ Unidades de Conservação': _cuCamadaUcLayer,
     '🌳 Biomas':                  _cuCamadaBiomasLayer,
     '🏛️ Limites de municípios':   _cuCamadaMunLayer,
-    '🟣 Contorno das 7 Cias':     _cuCamadaCiasLayer
+    '🟣 Contorno das 7 Cias':     _cuCamadaCiasLayer,
+    '🎖️ Pelotões (3ª Cia)':       _cuCamadaPelLayer,
+    '🔰 Grupamentos (3ª Cia)':    _cuCamadaGpLayer
   }, { collapsed:true, position:'topright' }).addTo(_cuMapaLeaflet);
 
   /* Camada Pelotões/Grupamentos — DESATIVADA temporariamente (estava causando
@@ -8073,6 +8078,56 @@ function _cuLazyOverlays(map, pares){
   });
 }
 
+/* Variante do lazy para camadas desenhadas por uma função (ex.: Pelotões/
+   Grupamentos a partir do KML_DATA, já carregado). pares = [[grupo, fn], ...]. */
+function _cuLazyDraw(map, pares){
+  if(!map || !pares) return;
+  map.on('overlayadd', function(e){
+    for(var i=0;i<pares.length;i++){
+      var grp = pares[i][0], fn = pares[i][1];
+      if(e.layer === grp && grp.getLayers && !grp.getLayers().length){
+        try{ fn(grp); }catch(err){ console.warn('[_cuLazyDraw]', err); }
+      }
+    }
+  });
+}
+
+/* Áreas dos PELOTÕES da 3ª Cia (KML_DATA.pelotoes) — cada pelotão numa cor,
+   unindo visualmente os GPs que o compõem. Só a 3ª Cia tem esse detalhamento. */
+function _cuDesenharPelotoes(group){
+  if(typeof KML_DATA === 'undefined' || !KML_DATA.pelotoes) return;
+  Object.values(KML_DATA.pelotoes).forEach(function(pel){
+    if(!pel || !pel.gps) return;
+    Object.values(pel.gps).forEach(function(gp){
+      (gp && gp.polys || []).forEach(function(poly){
+        if(!Array.isArray(poly) || poly.length < 3) return;
+        var ll = poly.map(function(p){ return [p[1], p[0]]; });
+        L.polygon(ll, { color:pel.cor, weight:2, opacity:0.9, fillColor:pel.cor, fillOpacity:0.10 })
+          .bindTooltip('🎖️ ' + pel.label + ' (3ª Cia)', { sticky:true, className:'leaflet-tooltip-pel' })
+          .addTo(group);
+      });
+    });
+  });
+}
+
+/* Áreas dos GRUPAMENTOS da 3ª Cia (KML_DATA.pelotoes[].gps) — cada GP na sua
+   própria cor; tooltip mostra pelotão + GP. */
+function _cuDesenharGrupamentos(group){
+  if(typeof KML_DATA === 'undefined' || !KML_DATA.pelotoes) return;
+  Object.values(KML_DATA.pelotoes).forEach(function(pel){
+    if(!pel || !pel.gps) return;
+    Object.values(pel.gps).forEach(function(gp){
+      (gp && gp.polys || []).forEach(function(poly){
+        if(!Array.isArray(poly) || poly.length < 3) return;
+        var ll = poly.map(function(p){ return [p[1], p[0]]; });
+        L.polygon(ll, { color:gp.cor, weight:1.5, opacity:0.9, fillColor:gp.cor, fillOpacity:0.15 })
+          .bindTooltip(pel.label + ' · ' + gp.label, { sticky:true, className:'leaflet-tooltip-pel' })
+          .addTo(group);
+      });
+    });
+  });
+}
+
 // Desenha as Unidades de Conservação no layerGroup: a Zona de Amortecimento
 // (dados locais) + as UCs OFICIAIS completas (uc_mamb.geojson — Estaduais,
 // Federais e Municipais do IDE/SISEMA-MG, 385 UCs). Carrega o geojson sob
@@ -8149,11 +8204,15 @@ let _cuCamadaUcAmortecimentoLayer = null; /* (legado — amortecimento agora vai
 let _cuCamadaBiomasLayer = null;    /* mapa principal: camada Biomas */
 let _cuCamadaMunLayer = null;       /* mapa principal: camada Limites de municípios */
 let _cuCamadaCiasLayer = null;      /* mapa principal: camada Contorno das 7 Cias */
+let _cuCamadaPelLayer = null;       /* mapa principal: camada Pelotões (3ª Cia, KML_DATA) */
+let _cuCamadaGpLayer = null;        /* mapa principal: camada Grupamentos (3ª Cia, KML_DATA) */
 let _cuFsCamadaIbgeLayer = null;    /* tela cheia: idem */
 let _cuFsCamadaUcLayer = null;      /* tela cheia: camada Unidades de Conservação (+ amortecimento) */
 let _cuFsCamadaBiomasLayer = null;  /* tela cheia: Biomas */
 let _cuFsCamadaMunLayer = null;     /* tela cheia: Limites de municípios */
 let _cuFsCamadaCiasLayer = null;    /* tela cheia: Contorno das 7 Cias */
+let _cuFsCamadaPelLayer = null;     /* tela cheia: Pelotões (3ª Cia) */
+let _cuFsCamadaGpLayer = null;      /* tela cheia: Grupamentos (3ª Cia) */
 let _cuFsCamadaPelGrupLayer = null; /* tela cheia: idem */
 let _cuPropPontosCarregados = false;
 let _cuPropDadosCache = [];   /* property_information */
@@ -8477,13 +8536,18 @@ function cuAbrirTelaCheia(){
     _cuFsCamadaBiomasLayer = L.layerGroup();
     _cuFsCamadaMunLayer    = L.layerGroup();
     _cuFsCamadaCiasLayer   = L.layerGroup();
+    _cuFsCamadaPelLayer    = L.layerGroup();
+    _cuFsCamadaGpLayer     = L.layerGroup();
     _cuLazyOverlays(_cuFsMapaLeaflet, [[_cuFsCamadaBiomasLayer,'biomas'],[_cuFsCamadaMunLayer,'municipios'],[_cuFsCamadaCiasLayer,'cias']]);
+    _cuLazyDraw(_cuFsMapaLeaflet, [[_cuFsCamadaPelLayer, _cuDesenharPelotoes],[_cuFsCamadaGpLayer, _cuDesenharGrupamentos]]);
     L.control.layers(null, {
       '🏙️ Área Urbana IBGE':       _cuFsCamadaIbgeLayer,
       '🏞️ Unidades de Conservação': _cuFsCamadaUcLayer,
       '🌳 Biomas':                  _cuFsCamadaBiomasLayer,
       '🏛️ Limites de municípios':   _cuFsCamadaMunLayer,
-      '🟣 Contorno das 7 Cias':     _cuFsCamadaCiasLayer
+      '🟣 Contorno das 7 Cias':     _cuFsCamadaCiasLayer,
+      '🎖️ Pelotões (3ª Cia)':       _cuFsCamadaPelLayer,
+      '🔰 Grupamentos (3ª Cia)':    _cuFsCamadaGpLayer
     }, { collapsed:true, position:'topright' }).addTo(_cuFsMapaLeaflet);
 
     _cuFsCamadaPelGrupLayer = L.layerGroup().addTo(_cuFsMapaLeaflet);
