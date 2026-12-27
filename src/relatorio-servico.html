@@ -1348,6 +1348,45 @@ function getFracaoAtualCanonica(){
   return sel && sel.value ? resolveFracaoCanonica(sel.value) : '';
 }
 
+// ── APOIO (grupamento de atuação ≠ lotação) ──────────────────────────────────
+// Regra do comando: ao lançar uma "Fração de Atuação" (Grupamento de Atuação) no
+// relatório, TODAS as demandas daquele grupamento devem aparecer p/ dar baixa —
+// mesmo a equipe sendo lotada em OUTRO grupamento (ocorre em apoios). A carga
+// padrão só busca os gp_responsavel da LOTAÇÃO do militar; aqui acrescentamos o
+// grupamento de atuação selecionado e recarregamos as demandas daquele escopo.
+let EXTRA_GPRS = new Set();          // gp_responsavel de apoio a carregar além da lotação
+let _GPRS_CARREGADOS = new Set();    // gp_responsavel já buscados (lotação + compart. + extras)
+function _gprDaFracao(valor){
+  if (!valor) return '';
+  const canon = (typeof resolveFracaoCanonica === 'function') ? resolveFracaoCanonica(valor) : valor;
+  return GRUPOS_MAP[_normGp(valor)] || GRUPOS_MAP[_normGp(canon)] || '';
+}
+async function garantirDemandasDaFracao(valor){
+  try{
+    const gpr = _gprDaFracao(valor);
+    if (!gpr || _GPRS_CARREGADOS.has(gpr) || EXTRA_GPRS.has(gpr)) return;  // já carregado (lotação/compart.) ou em andamento
+    EXTRA_GPRS.add(gpr);
+    await Promise.allSettled([
+      carregarDemandasSupabase(),
+      carregarNudenControleSupabase(),
+      carregarDduControleSupabase(),
+      carregarRiControleSupabase(),
+      carregarEmergenciaControleSupabase(),
+      carregarMcControleSupabase(),
+    ]);
+    if (typeof populateSelectsIn === 'function'){
+      populateSelectsIn(document);
+      if (typeof panelCache === 'object' && panelCache) Object.values(panelCache).forEach(n=>populateSelectsIn(n));
+    }
+  }catch(e){ console.warn('[apoio] carga da fração de atuação falhou:', e); }
+}
+// Fração de Atuação mudou (auto-preenchida pelo TTA ou escolhida à mão) →
+// garante que as demandas daquele grupamento de atuação estejam carregadas.
+document.addEventListener('change', e => {
+  if (e.target && e.target.matches && e.target.matches('[name="fracaoAtuacao"]'))
+    garantirDemandasDaFracao(e.target.value);
+});
+
 function optionValueOf_(it){
   if (typeof it === 'string') return it;
   if (it && it.principal !== undefined) return it.principal; // GRUPOS
@@ -1959,6 +1998,10 @@ async function carregarDemandasSupabase(){
     if (extra.length) gprs = [...new Set([...gprs, ...extra])];
   }catch(e){ console.warn('frações compartilhadas (carga):', e); }
 
+  // Apoio: inclui também o grupamento de atuação selecionado (fora da lotação).
+  if (EXTRA_GPRS.size) gprs = [...new Set([...gprs, ...EXTRA_GPRS])];
+  gprs.forEach(g=>_GPRS_CARREGADOS.add(g));
+
   const inList = '(' + gprs.map(v=>`"${String(v).replace(/"/g,'')}"`).join(',') + ')';
   const sit    = 'in.(' + ['"PENDENTE"','"EM ANDAMENTO"'].join(',') + ')';
   const cols   = 'numero,tipo,municipio,tema,gp_responsavel,grupamento_completo';
@@ -2052,8 +2095,12 @@ async function carregarControleSupabase(tabela, sourceKey){
     ALLOWED = GRUPOS.filter(g => g.gp===meuGp && g.pel===meuPel);
     if (!ALLOWED.length) ALLOWED = GRUPOS.filter(g => (S.grupamento_id||'').toUpperCase().includes((g.gpr||'').replace('GP ','')));
   }
-  const gprs = [...new Set(ALLOWED.map(g=>g.gpr).filter(Boolean))];
+  let gprs = [...new Set(ALLOWED.map(g=>g.gpr).filter(Boolean))];
+  if (!gprs.length && !EXTRA_GPRS.size) return;
+  // Apoio: inclui também o grupamento de atuação selecionado (fora da lotação).
+  if (EXTRA_GPRS.size) gprs = [...new Set([...gprs, ...EXTRA_GPRS])];
   if (!gprs.length) return;
+  gprs.forEach(g=>_GPRS_CARREGADOS.add(g));
   const inList = '(' + gprs.map(v=>`"${String(v).replace(/"/g,'')}"`).join(',') + ')';
   const sit = 'in.(' + ['"PENDENTE"','"EM ANDAMENTO"'].join(',') + ')';
   // Pagina TODAS as pendentes do escopo. O antigo limit=3000 truncava (MC passou de
