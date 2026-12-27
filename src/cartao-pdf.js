@@ -58,9 +58,14 @@
     const respostas=cartao.respostas||{};
     const gp = cartao.grupamento_completo || cartao.grupamento_id || '';
     const opTxt = [cartao.operacao,cartao.operacao_descr].filter(Boolean).join(' — ');
+    // Apoio: lançado por militar de outro grupamento (rastreabilidade p/ o comando).
+    const apoioPor = [cartao.criado_por_posto,cartao.criado_por_nome].filter(Boolean).join(' ');
+    const apoioMot = [cartao.apoio_motivo_tipo,cartao.apoio_motivo_obs].filter(Boolean).join(' — ');
+    const apoioTxt = `Sim — lançado por ${apoioPor||'—'} (de outro grupamento)${apoioMot?(' · Motivo: '+apoioMot):''}`;
 
     // Dados do serviço
     let dados = row('Grupamento', gp)
+      + (cartao.apoio ? row('Apoio a outro grupamento', apoioTxt) : '')
       + row('Data de empenho', fmtData(cartao.data_empenho))
       + row('Turno de serviço', cartao.turno)
       + row('Equipe', cartao.equipe)
