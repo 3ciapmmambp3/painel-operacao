@@ -192,6 +192,7 @@
     <button onclick="limparFiltros()" title="Limpar busca e filtros" style="padding:7px 12px;border:1px solid var(--border-mid);border-radius:7px;background:transparent;color:var(--text-muted);font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap">✕ Limpar filtros</button>
     <span id="ger-tools" style="display:none;gap:8px;margin-left:auto">
       <button id="ger-semgp" class="gerbtn" onclick="toggleGer('sem-gp')">Sem grupamento</button>
+      <button id="ger-foracia" class="gerbtn" onclick="toggleGer('fora-cia')" title="Município fora da 3ª Cia — notificar/devolver para quem de direito">Fora da Cia</button>
       <button id="ger-inativas" class="gerbtn" onclick="toggleGer('inativas')">Inativadas</button>
     </span>
   </div>
@@ -335,9 +336,22 @@ function caixaResp(titulo, html){
 const TBL = 'nuden_demandas';
 const RPC_BAIXAR = 'nuden_baixar';          // baixa manual pela gaveta (Aux P3/Admin)
 const SISTEMA_EXTERNO = 'SEMAD';            // controle da resposta no órgão externo
-let gerFiltro = '';   // ''|'sem-gp'|'inativas' (só p/ quem gere)
+let gerFiltro = '';   // ''|'sem-gp'|'fora-cia'|'inativas' (só p/ quem gere)
 
 let GRUPOS = [], ALLOWED = [], DADOS = [], atual = null, filtro = 'todas';
+// Conjunto de municípios da 3ª Cia (chave normalizada), p/ separar "fora da Cia".
+// Carregado da view vw_municipio_grupamento no boot (só p/ quem gere).
+let CIA_MUNI = null;
+// "Fora da Cia" = sem grupamento resolvido (gp_responsavel nulo) E município que NÃO
+// consta na lista da 3ª Cia → candidata a DEVOLUÇÃO. Se o município É da Cia mas o gp
+// não casou (grafia), NÃO é "fora da Cia": fica em "Sem grupamento" só para corrigir.
+function foraDaCia(d){
+  if (!d || d.gp_responsavel) return false;
+  if (!CIA_MUNI) return false;                 // ainda não carregou / falhou → não classifica
+  const k = _chaveMuni(d.municipio||'');
+  return !!k && !CIA_MUNI.has(k);
+}
+const devolvida = d => !!d && d.situacao==='DEVOLVIDA';
 
 /* Grupamentos que COMPARTILHAM demandas (atendem um do outro) — MESMA regra do
    Relatório/Cartão (FRACOES_COMPARTILHADAS). Itambacuri ⇄ Teófilo Otoni enquanto
@@ -390,6 +404,11 @@ function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.
     GRUPOS = (await r.json()).map(g => ({ gpr:g.gp_responsavel, comp:g.grupamento_completo, gp:gpNum(g.grupamento_completo), pel:pelNum(g.grupamento_completo) }));
   } catch(e){ console.error('grupos',e); }
 
+  if (GERIR){ try{
+    const rm = await fetch(`${API}/rest/v1/vw_municipio_grupamento?select=municipio_upper`, { headers:H });
+    if (rm.ok){ const mr = await rm.json(); CIA_MUNI = new Set((mr||[]).map(x=>_chaveMuni(x.municipio_upper||'')).filter(Boolean)); }
+  }catch(e){ console.warn('municipios da Cia', e); } }
+
   const meuGp = gpNum(S.grupamento_id), meuPel = pelNum(S.grupamento_id);
   if (isAdminTotal) ALLOWED = GRUPOS.slice();
   else if (isAdminPel) ALLOWED = GRUPOS.filter(g => g.pel===meuPel);
@@ -409,7 +428,7 @@ function montarSeletor(meuPel){
   document.getElementById('selbar').style.display = 'flex';
   const selPel = document.getElementById('sel-pel');
   const pels = [...new Set(ALLOWED.map(g=>g.pel))].sort((a,b)=>a-b);
-  selPel.innerHTML = (isAdminTotal ? '<option value="all">Todos os pelotões</option>' : '')
+  selPel.innerHTML = ((isAdminTotal || GERIR) ? '<option value="all">Todos os pelotões</option>' : '')
     + pels.map(p=>`<option value="${p}"${p===meuPel&&isAdminPel?' selected':''}>${p}º Pelotão</option>`).join('');
   preencherGrupamentos();
 }
@@ -595,8 +614,12 @@ function _tituloMuni(s){
 }
 function baseScope(d){
   if (gerFiltro==='inativas'){ if (d.ativo!==false) return false; }
-  else if (d.ativo===false) return false;
-  if (gerFiltro==='sem-gp' && d.gp_responsavel) return false;
+  else if (gerFiltro==='fora-cia'){ if (!foraDaCia(d)) return false; }   // candidatas + já devolvidas (fora da Cia)
+  else {
+    if (d.ativo===false) return false;
+    if (devolvida(d)) return false;                                      // devolvida saiu da fila/indicadores
+    if (gerFiltro==='sem-gp' && (d.gp_responsavel || foraDaCia(d))) return false;  // "Sem grupamento" = só da Cia por atribuir
+  }
   const _mu=(document.getElementById('muni')||{}).value||''; if (_mu && _chaveMuni(d.municipio)!==_mu) return false;
   const _tp=(document.getElementById('tipo')||{}).value||'';
   if (_tp){ const t=String(d.tipo_demanda||'').toUpperCase().trim(); if ((_tp==='DEN' && !t.startsWith('DEN')) || (_tp==='REQ' && !t.startsWith('REQ'))) return false; }
@@ -633,6 +656,16 @@ function kpis(){
   document.getElementById('k-pend').textContent = c(d=>noPrazoN(d)||emAtraso(d));
   document.getElementById('k-done').textContent= c(atendidaN);
   const ke=document.getElementById('k-ext'); if(ke) ke.textContent = c(aLancarSemad);
+  // Contadores dos chips de gestão (independem do filtro ativo).
+  if (GERIR){
+    const nSemgp = DADOS.filter(d=>d.ativo!==false && !devolvida(d) && !d.gp_responsavel && !foraDaCia(d)).length;
+    const nFora  = DADOS.filter(d=>foraDaCia(d) && !devolvida(d)).length;   // candidatas pendentes de devolução
+    const nInat  = DADOS.filter(d=>d.ativo===false).length;
+    const _set=(id,base,n)=>{ const b=document.getElementById(id); if(b) b.textContent = n?`${base} (${n})`:base; };
+    _set('ger-semgp','Sem grupamento',nSemgp);
+    _set('ger-foracia','Fora da Cia',nFora);
+    _set('ger-inativas','Inativadas',nInat);
+  }
 }
 
 let PAGE=1; const PAGE_SIZE=15; let _sig='';
@@ -749,7 +782,7 @@ function fechar(){ document.getElementById('ov').classList.remove('show'); docum
 /* ── Gestão (Aux P2/P3 + Admin): corrigir grupamento / inativar fora da Cia ── */
 function toggleGer(k){
   gerFiltro = (gerFiltro===k) ? '' : k;
-  const map={'sem-gp':'ger-semgp','inativas':'ger-inativas'};
+  const map={'sem-gp':'ger-semgp','fora-cia':'ger-foracia','inativas':'ger-inativas'};
   Object.keys(map).forEach(kk=>{ const b=document.getElementById(map[kk]); if(b) b.classList.toggle('on', gerFiltro===kk); });
   render();
 }
@@ -764,23 +797,36 @@ function gestaoGrpOptions(sel){
 }
 function gestaoHtml(d){
   const inativa = d.ativo===false;
+  if (inativa) return `<div class="sec-t">Gestão · ${GERIR_LABEL}</div>`+
+    `<div class="rs" style="background:var(--danger-bg);border-color:rgba(239,83,80,.4);color:#ef9a9a">
+       <b>INATIVADA</b> — fora das listas da equipe (não aparece para atendimento).${d.motivo_inativacao?`<br><span style="color:#ffcdd2">Motivo: ${d.motivo_inativacao}</span>`:''}${d.inativado_por_nome?`<br><span style="font-size:11px;opacity:.85">Inativada por ${d.inativado_por_nome}${d.inativado_em?` em ${fmtData(d.inativado_em)}`:''}</span>`:''}
+       <div style="margin-top:8px"><button class="anxbtn" onclick="reativarDemanda()">Reativar demanda</button></div></div>`;
+  if (devolvida(d)) return `<div class="sec-t">Gestão · ${GERIR_LABEL}</div>`+
+    `<div class="rs" style="background:rgba(255,183,77,.12);border-color:rgba(255,183,77,.45);color:#ffcc80">
+       <b>DEVOLVIDA</b> — não é da 3ª Cia; saiu da fila da equipe.${d.devolvido_para?`<br>Enviada para: <b>${d.devolvido_para}</b>`:''}${d.devolvido_motivo?`<br><span style="opacity:.9">Motivo: ${d.devolvido_motivo}</span>`:''}${d.devolvido_por_nome?`<br><span style="font-size:11px;opacity:.85">Devolvida por ${d.devolvido_por_nome}${d.devolvido_em?` em ${fmtData(d.devolvido_em)}`:''}</span>`:''}
+       <br><span style="font-size:11px;opacity:.85">O envio no sistema oficial (SISDEN/SEMAD) é feito à mão.</span>
+       <div style="margin-top:8px"><button class="anxbtn" onclick="desfazerDevolucao()">Desfazer devolução</button></div></div>`;
   return `<div class="sec-t">Gestão · ${GERIR_LABEL}</div>`+
-    (inativa
-      ? `<div class="rs" style="background:var(--danger-bg);border-color:rgba(239,83,80,.4);color:#ef9a9a">
-           <b>INATIVADA</b> — fora das listas da equipe (não aparece para atendimento).${d.motivo_inativacao?`<br><span style="color:#ffcdd2">Motivo: ${d.motivo_inativacao}</span>`:''}${d.inativado_por_nome?`<br><span style="font-size:11px;opacity:.85">Inativada por ${d.inativado_por_nome}${d.inativado_em?` em ${fmtData(d.inativado_em)}`:''}</span>`:''}
-           <div style="margin-top:8px"><button class="anxbtn" onclick="reativarDemanda()">Reativar demanda</button></div></div>`
-      : `<div class="rs">
-           <div style="margin-bottom:8px">Corrigir <b>grupamento responsável</b> (p/ escopar correto):</div>
-           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-             <select id="ger-grp-sel" class="yearsel" style="flex:1;min-width:220px">${gestaoGrpOptions(d.gp_responsavel)}</select>
-             <button class="anxbtn" onclick="salvarGrupamento()">Salvar</button>
-           </div>
-           <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-mid)">
-             <div style="margin-bottom:6px">Inativar demanda <b>(tira da fila da equipe)</b> — sai das listas e dos indicadores; não aparece para atendimento. Dá pra reativar depois.</div>
-             <textarea id="ger-motivo" rows="2" placeholder="Motivo / observações (ex.: aguardando orientação, duplicada, não é da 3ª Cia…)" style="width:100%;resize:vertical;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 10px;color:var(--text-white);font-family:inherit;font-size:13px;outline:none"></textarea>
-             <div style="margin-top:8px"><button class="anxbtn" style="background:var(--danger-bg);border-color:rgba(239,83,80,.4);color:#ef9a9a" onclick="inativarDemanda()">Inativar demanda</button></div>
-           </div>
-         </div>`);
+    `<div class="rs">
+       <div style="margin-bottom:8px">Corrigir <b>grupamento responsável</b> (p/ escopar correto):</div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+         <select id="ger-grp-sel" class="yearsel" style="flex:1;min-width:220px">${gestaoGrpOptions(d.gp_responsavel)}</select>
+         <button class="anxbtn" onclick="salvarGrupamento()">Salvar</button>
+       </div>`+
+       (foraDaCia(d)
+         ? `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-mid)">
+             <div style="margin-bottom:6px">🤝 <b>Não é da 3ª Cia</b> — devolver para quem de direito <b>(tira da fila)</b>. Registra aqui; o envio no sistema oficial é feito à mão.</div>
+             <input id="ger-dev-para" placeholder="Enviar para quem de direito (ex.: 2ª Cia PM MAmb / outra unidade)" style="width:100%;box-sizing:border-box;margin-bottom:6px;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 10px;color:var(--text-white);font-family:inherit;font-size:13px;outline:none">
+             <textarea id="ger-dev-motivo" rows="2" placeholder="Motivo / observações (opcional)" style="width:100%;box-sizing:border-box;resize:vertical;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 10px;color:var(--text-white);font-family:inherit;font-size:13px;outline:none"></textarea>
+             <div style="margin-top:8px"><button class="anxbtn" style="background:rgba(255,183,77,.15);border-color:rgba(255,183,77,.45);color:#ffcc80" onclick="devolverDemanda()">Devolver (não é da 3ª Cia)</button></div>
+           </div>`
+         : '')+
+       `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-mid)">
+         <div style="margin-bottom:6px">Inativar demanda <b>(tira da fila da equipe)</b> — sai das listas e dos indicadores; não aparece para atendimento. Dá pra reativar depois.</div>
+         <textarea id="ger-motivo" rows="2" placeholder="Motivo / observações (ex.: aguardando orientação, duplicada, não é da 3ª Cia…)" style="width:100%;box-sizing:border-box;resize:vertical;background:var(--bg-input);border:1px solid var(--border-mid);border-radius:7px;padding:8px 10px;color:var(--text-white);font-family:inherit;font-size:13px;outline:none"></textarea>
+         <div style="margin-top:8px"><button class="anxbtn" style="background:var(--danger-bg);border-color:rgba(239,83,80,.4);color:#ef9a9a" onclick="inativarDemanda()">Inativar demanda</button></div>
+       </div>
+     </div>`;
 }
 async function _patchAtual(body){
   const r = await fetch(`${API}/rest/v1/${TBL}?id=eq.${encodeURIComponent(atual.id)}`,
@@ -809,6 +855,21 @@ async function inativarDemanda(){
 async function reativarDemanda(){
   try{ await _patchAtual({ ativo:true, motivo_inativacao:null, inativado_em:null });
     render(); kpis(); abrir(atual); toast('Demanda reativada.'); }
+  catch(e){ toast('Erro: '+e.message); }
+}
+async function devolverDemanda(){
+  const para  =((document.getElementById('ger-dev-para')  ||{}).value||'').trim();
+  const motivo=((document.getElementById('ger-dev-motivo')||{}).value||'').trim();
+  if(!para) return toast('Informe para quem de direito devolver.');
+  try{ await _patchAtual({ situacao:'DEVOLVIDA', devolvido_para:para, devolvido_motivo:(motivo||null),
+        devolvido_por_matricula:(S&&S.matricula)||null, devolvido_por_nome:MILITAR||null, devolvido_em:new Date().toISOString() });
+    render(); kpis(); abrir(atual); toast('Demanda devolvida (saiu da fila da equipe).'); }
+  catch(e){ toast('Erro: '+e.message); }
+}
+async function desfazerDevolucao(){
+  try{ await _patchAtual({ situacao:(atual.data_atendimento?'RESPONDIDA':'PENDENTE'),
+        devolvido_para:null, devolvido_motivo:null, devolvido_em:null });
+    render(); kpis(); abrir(atual); toast('Devolução desfeita.'); }
   catch(e){ toast('Erro: '+e.message); }
 }
 
