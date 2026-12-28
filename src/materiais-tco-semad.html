@@ -150,6 +150,9 @@
       <select id="filtroGrupamento" class="mr-filtro-input"><option value="">Todos os grupamentos</option></select>
       <select id="filtroSituacao" class="mr-filtro-input"><option value="">Todas as situações</option></select>
       <input type="text" id="filtroBusca" class="mr-filtro-input" placeholder="Buscar por REDS ou nome..." style="min-width:220px;">
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);cursor:pointer;">
+        <input type="checkbox" id="filtroAEntregar"> Só com itens a entregar
+      </label>
       <button class="btn-outline" id="btnLimparFiltros">Limpar filtros</button>
     </div>
 
@@ -314,6 +317,121 @@ const CAMPOS_ORIGEM = {
   ],
 };
 
+// ---------- Materiais com destinação por item (Fase 2) ----------
+// O Relatório grava um JSON por item na coluna MAT_DET_COL (ver relatorio-servico).
+// Aqui a gestão lê esse JSON, separa o que está ACAUTELADO (a entregar: TCO→juiz,
+// SEMAD→órgão) do que já foi resolvido na origem, e permite atualizar a destinação
+// conforme os materiais vão sendo entregues/destruídos/soltos.
+const MAT_DET_COL = 'Materiais — detalhes';
+const MAT_RESUMO_COL = 'Destinação dos materiais';
+const MAT_DESTINOS = [
+  'Acautelado sob guarda da PM',
+  'Entregue a terceiro / fiel depositário',
+  'Destruído no local',
+  'Animal solto / devolvido à natureza',
+];
+function _attr(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function _txt(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function _eAcautelado(d){ return /acautel/i.test(d || ''); }
+// Lê o JSON de detalhe; se não houver, cria itens só com descrição (relatórios
+// antigos, pré-destinação), para o gestor poder classificar.
+function _matParseDetalhe(item){
+  const raw = item[MAT_DET_COL];
+  if (raw){
+    try { const arr = JSON.parse(raw); if (Array.isArray(arr)) return arr; } catch(e){}
+  }
+  const texto = (item['MATERIAIS APREENDIDOS'] || '').toString().trim();
+  if (!texto) return [];
+  return texto.split(/\s*·\s*|\s*;\s*|\s*,\s+(?=\d)/).map(s => s.trim()).filter(Boolean)
+    .map(s => { const m = s.match(/^(\d+)\s+(.*)$/); return m ? { qtd:m[1], desc:m[2], destino:'' } : { desc:s, destino:'' }; });
+}
+function _matResumo(items){
+  return items.map(it => {
+    let extra = ''; const d = it.destino || '';
+    if (/terceiro|deposit/i.test(d)) extra = it.recebedorNome ? ` → ${it.recebedorNome}` : '';
+    else if (/destru/i.test(d))      extra = it.metodo ? ` (${it.metodo})` : '';
+    else if (/solto|natureza/i.test(d)) extra = it.localSoltura ? ` em ${it.localSoltura}` : '';
+    else if (_eAcautelado(d))         extra = it.local ? ` em ${it.local}` : '';
+    return `${it.qtd ? it.qtd + ' ' : ''}${it.desc || ''} — ${d || '(sem destinação)'}${extra}`.trim();
+  }).join(' · ');
+}
+// Nº de itens ainda ACAUTELADOS (a entregar) de um REDS.
+function _matAEntregar(item){
+  return _matParseDetalhe(item).filter(it => _eAcautelado(it.destino)).length;
+}
+// Blocos específicos por destinação (um por destino), no editor da gestão.
+function _matEdBlocos(it, editavel){
+  const dis = editavel ? '' : 'disabled';
+  const g2 = 'style="display:grid;grid-template-columns:1fr 1fr;gap:8px"';
+  const inp = (k, ph) => `<input type="text" data-mat-ed-f="${k}" value="${_attr(it[k])}" placeholder="${ph}" ${dis}>`;
+  const dateInp = (k) => `<input type="date" data-mat-ed-f="${k}" value="${_attr(it[k])}" ${dis}>`;
+  const vinc = ['Autuado','Terceiro / fiel depositário','Outro'].map(o => `<option ${o===(it.recebedorVinculo||'')?'selected':''}>${o}</option>`).join('');
+  return `
+    <div class="campo-edit" data-mat-ed-when="Acautelado sob guarda da PM" style="display:none">
+      <label>Local de acautelamento</label>${inp('local','Onde o material está guardado')}
+    </div>
+    <div data-mat-ed-when="Entregue a terceiro / fiel depositário" style="display:none">
+      <div class="campo-edit"><label>Quem recebeu / documento</label><div ${g2}>${inp('recebedorNome','Nome')}${inp('recebedorDoc','CPF/RG')}</div></div>
+      <div class="campo-edit"><label>Vínculo / contato</label><div ${g2}><select data-mat-ed-f="recebedorVinculo" ${dis}><option value="">Selecione…</option>${vinc}</select>${inp('recebedorContato','Telefone')}</div></div>
+    </div>
+    <div data-mat-ed-when="Destruído no local" style="display:none">
+      <div class="campo-edit"><label>Método / data</label><div ${g2}>${inp('metodo','Ex.: incinerado')}${dateInp('data')}</div></div>
+      <div class="campo-edit"><label>Motivo</label>${inp('motivo','Motivo da destruição')}</div>
+    </div>
+    <div data-mat-ed-when="Animal solto / devolvido à natureza" style="display:none">
+      <div class="campo-edit"><label>Espécie / local da soltura</label><div ${g2}>${inp('especie','Espécie e quantidade')}${inp('localSoltura','Município / referência')}</div></div>
+      <div class="campo-edit"><label>Condições</label>${inp('condicoes','Condições do animal / da soltura')}</div>
+    </div>`;
+}
+// Um item no editor (descrição em leitura; destinação + campos editáveis).
+function _matItemEditorHTML(it, idx, editavel){
+  const dis = editavel ? '' : 'disabled';
+  const opt = MAT_DESTINOS.map(d => `<option ${d===(it.destino||'')?'selected':''}>${d}</option>`).join('');
+  return `
+    <div class="mat-ed-item" data-mat-ed-idx="${idx}" data-mat-qtd="${_attr(it.qtd)}" data-mat-desc="${_attr(it.desc)}"
+         style="border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;">
+      <div style="font-weight:700;color:var(--text-white);font-size:13px;margin-bottom:8px;">${it.qtd?_txt(it.qtd)+' ':''}${_txt(it.desc)||'—'}</div>
+      <div class="campo-edit"><label>Destinação do bem</label>
+        <select data-mat-ed-dest ${dis}><option value="">Selecione…</option>${opt}</select></div>
+      ${_matEdBlocos(it, editavel)}
+      <div class="campo-edit"><label>Testemunha (opcional)</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+          <input type="text" data-mat-ed-f="testemunhaNome" value="${_attr(it.testemunhaNome)}" placeholder="Nome" ${dis}>
+          <input type="text" data-mat-ed-f="testemunhaContato" value="${_attr(it.testemunhaContato)}" placeholder="Documento / contato" ${dis}>
+        </div>
+      </div>
+    </div>`;
+}
+// Mostra o bloco da destinação escolhida (dentro de UM item do editor).
+function _matEdToggle(card){
+  if (!card) return;
+  const dest = ((card.querySelector('[data-mat-ed-dest]')||{}).value || '').trim();
+  card.querySelectorAll('[data-mat-ed-when]').forEach(w => {
+    const show = w.dataset.matEdWhen === dest;
+    w.style.display = show ? '' : 'none';
+    if (!show) w.querySelectorAll('input, select').forEach(i => { i.value = ''; });
+  });
+}
+// Coleta o editor de volta num array de itens.
+function _matColetarEditor(){
+  const cont = document.getElementById('matEditor');
+  if (!cont) return null;
+  const items = [];
+  cont.querySelectorAll('.mat-ed-item').forEach(card => {
+    const o = { qtd: card.dataset.matQtd || '', desc: card.dataset.matDesc || '' };
+    const dest = ((card.querySelector('[data-mat-ed-dest]')||{}).value || '').trim();
+    o.destino = dest;
+    card.querySelectorAll('[data-mat-ed-f]').forEach(el => {
+      const when = el.closest('[data-mat-ed-when]');
+      if (when && when.dataset.matEdWhen !== dest) return;
+      const v = (el.value || '').trim();
+      if (v) o[el.dataset.matEdF] = v;
+    });
+    items.push(o);
+  });
+  return items;
+}
+
 let abaAtual = 'TCO';
 let todosMateriais = [];
 let paginaAtual = 1;
@@ -376,10 +494,12 @@ function aplicarFiltros(lista){
   const busca = document.getElementById('filtroBusca').value.trim().toUpperCase();
   const pelotao = (document.getElementById('filtroPelotao')||{}).value || '';
   const grupamento = (document.getElementById('filtroGrupamento')||{}).value || '';
+  const soAEntregar = (document.getElementById('filtroAEntregar')||{}).checked;
   return lista.filter(item => {
     if (pelotao && String(FrotaGrup.pelDeGpr(_matGpr(item))) !== pelotao) return false;
     if (grupamento && !FrotaGrup.mesmoGpr(_matGpr(item), grupamento)) return false;
     if (situacao && item['SITUAÇÃO DO MATERIAIS APREENDIDOS'] !== situacao) return false;
+    if (soAEntregar && _matAEntregar(item) === 0) return false;
     if (busca){
       const alvo = `${item['REDS'] || ''} ${item['NOME DO AUTOR / ENVOLVIDO'] || ''}`.toUpperCase();
       if (alvo.indexOf(busca) === -1) return false;
@@ -413,17 +533,22 @@ function renderizarTabela(){
   const linhas = pagina.map((item, idx) => {
     const resumo = (item[colunaResumo] || '').toString();
     const resumoCurto = resumo.length > 40 ? resumo.slice(0, 40) + '...' : resumo;
+    const nEntregar = _matAEntregar(item);
+    const badgeEntregar = nEntregar
+      ? `<span class="status-badge" style="background:#ffa72622;color:#ffa726;border:1px solid #ffa72666;" title="Itens acautelados a entregar">${nEntregar} a entregar</span>`
+      : '<span style="color:var(--text-muted);font-size:11px;">—</span>';
     return `<tr class="linha-clicavel" data-idx="${inicio + idx}">
       <td>${item['REDS'] || '—'}</td>
       <td>${item[colunaData] || '—'}</td>
       <td>${item['GRUPAMENTO'] || '—'}</td>
       <td>${resumoCurto || '—'}</td>
+      <td>${badgeEntregar}</td>
       <td>${badgeStatusHTML(abaAtual, item['SITUAÇÃO DO MATERIAIS APREENDIDOS'])}</td>
     </tr>`;
   }).join('');
 
   lista.innerHTML = `<table class="mr-table">
-    <thead><tr><th>REDS</th><th>DATA</th><th>GRUPAMENTO</th><th>MATERIAL</th><th>SITUAÇÃO</th></tr></thead>
+    <thead><tr><th>REDS</th><th>DATA</th><th>GRUPAMENTO</th><th>MATERIAL</th><th>A ENTREGAR</th><th>SITUAÇÃO</th></tr></thead>
     <tbody>${linhas}</tbody>
   </table>`;
 
@@ -472,6 +597,7 @@ async function carregarMateriais(){
   document.getElementById(id).addEventListener('input', () => { paginaAtual = 1; renderizarTabela(); });
 });
 document.getElementById('filtroGrupamento').addEventListener('change', () => { paginaAtual = 1; renderizarTabela(); });
+document.getElementById('filtroAEntregar').addEventListener('change', () => { paginaAtual = 1; renderizarTabela(); });
 // Pelotão estreita o grupamento (reseta a escolha) e re-filtra.
 document.getElementById('filtroPelotao').addEventListener('change', () => {
   const selP = document.getElementById('filtroPelotao');
@@ -486,6 +612,7 @@ document.getElementById('btnLimparFiltros').addEventListener('click', () => {
   document.getElementById('filtroGrupamento').value = '';
   document.getElementById('filtroSituacao').value = '';
   document.getElementById('filtroBusca').value = '';
+  document.getElementById('filtroAEntregar').checked = false;
   paginaAtual = 1;
   renderizarTabela();
 });
@@ -515,12 +642,39 @@ function abrirDetalhe(item){
   document.getElementById('btnExcluir').style.display = excluivel ? '' : 'none';
   document.getElementById('btnSalvarModal').style.display = editavel ? '' : 'none';
 
-  const origem = CAMPOS_ORIGEM[abaAtual] || [];
+  // Detalhe por item (JSON do Relatório). Quando existe, o editor de destinação
+  // substitui as linhas cruas de "Materiais Apreendidos" e "Local de Acautelamento".
+  const det = _matParseDetalhe(item);
+  const temDet = det.length > 0;
+  const ocultarSeDet = new Set(['MATERIAIS APREENDIDOS', 'LOCAL DE ACAUTELAMENTO DOS MATERIAIS']);
+  const origem = (CAMPOS_ORIGEM[abaAtual] || []).filter(([campo]) => !(temDet && ocultarSeDet.has(campo)));
   const origemHTML = origem.map(([campo, label, full]) => `
     <div class="info-item${full ? ' full' : ''}">
       <label>${label}</label>
       <div class="valor">${item[campo] || '—'}</div>
     </div>`).join('');
+
+  // Editor de destinação por item, agrupado em "a classificar / a entregar / resolvidos".
+  let editorSecaoHTML = '';
+  if (temDet){
+    const idxArr = det.map((it, i) => [it, i]);
+    const grupos = [
+      ['A classificar', idxArr.filter(([it]) => !it.destino)],
+      ['A entregar — acautelados sob guarda da PM', idxArr.filter(([it]) => _eAcautelado(it.destino))],
+      ['Resolvidos na origem', idxArr.filter(([it]) => it.destino && !_eAcautelado(it.destino))],
+    ];
+    const corpo = grupos.map(([titulo, arr]) => arr.length ? `
+      <div style="margin-bottom:12px">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-muted);margin-bottom:6px;">${titulo} <span style="color:var(--gold)">(${arr.length})</span></div>
+        ${arr.map(([it, i]) => _matItemEditorHTML(it, i, editavel)).join('')}
+      </div>` : '').join('');
+    editorSecaoHTML = `
+      <div class="info-secao">
+        <h4>Materiais Apreendidos — Destinação</h4>
+        ${editavel ? '' : '<div class="somente-leitura-aviso" style="margin-bottom:10px">Apenas visualização.</div>'}
+        <div id="matEditor">${corpo}</div>
+      </div>`;
+  }
 
   const situacaoOpts = (STATUS_POR_ABA[abaAtual] || [])
     .map(s => `<option value="${s.value}" ${item['SITUAÇÃO DO MATERIAIS APREENDIDOS'] === s.value ? 'selected' : ''}>${s.value}</option>`).join('');
@@ -554,6 +708,7 @@ function abrirDetalhe(item){
         ${origemHTML}
       </div>
     </div>
+    ${editorSecaoHTML}
     <div class="info-secao">
       <h4>Acompanhamento Administrativo</h4>
       <div class="campo-edit">
@@ -569,6 +724,15 @@ function abrirDetalhe(item){
   document.querySelectorAll('[data-campo-anexo]').forEach(input => {
     input.addEventListener('change', () => uploadAnexo(input));
   });
+
+  // Editor de destinação: mostra o bloco certo e re-mostra ao trocar a destinação.
+  const matEditor = document.getElementById('matEditor');
+  if (matEditor){
+    matEditor.querySelectorAll('.mat-ed-item').forEach(_matEdToggle);
+    matEditor.addEventListener('change', (e) => {
+      if (e.target && e.target.matches && e.target.matches('[data-mat-ed-dest]')) _matEdToggle(e.target.closest('.mat-ed-item'));
+    });
+  }
 
   document.getElementById('modalOverlay').classList.add('open');
 }
@@ -637,6 +801,15 @@ document.getElementById('btnSalvarModal').addEventListener('click', async () => 
   document.querySelectorAll('[data-campo-admin]').forEach(el => {
     campos[el.dataset.campoAdmin] = el.value;
   });
+
+  // Materiais com destinação: regrava o JSON por item + colunas derivadas.
+  const detItems = _matColetarEditor();
+  if (detItems){
+    campos[MAT_DET_COL] = JSON.stringify(detItems);
+    campos[MAT_RESUMO_COL] = _matResumo(detItems);
+    const locs = [...new Set(detItems.filter(it => _eAcautelado(it.destino)).map(it => it.local).filter(Boolean))];
+    campos['LOCAL DE ACAUTELAMENTO DOS MATERIAIS'] = locs.join(' · ');
+  }
 
   btn.disabled = true;
   btn.textContent = 'Salvando...';
