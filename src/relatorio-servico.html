@@ -1078,8 +1078,7 @@ const REPEATABLE_CONFIGS = {
         { label: 'Natureza (Código)', type: 'text', required: true },
       ],
       { label: 'Nº Envelope/Lacre', type: 'text', narrow: true, required: true },
-      { label: 'Material Apreendido (Descrição)', type: 'materiais-list', required: true, quantidadeLabel: 'Quantidade de Materiais' },
-      { label: 'Local de Acautelamento dos Materiais', type: 'text', required: true },
+      { label: 'Material Apreendido (Descrição)', type: 'materiais-destino', required: true, quantidadeLabel: 'Quantidade de Materiais', localLabel: 'Local de Acautelamento dos Materiais' },
       { label: 'Comarca', type: 'text', required: true },
       { label: 'Nome do Autor/Envolvido', type: 'text', required: true },
       [
@@ -1097,7 +1096,7 @@ const REPEATABLE_CONFIGS = {
         { label: 'Nº REDS (BO/BOS/RAT)', type: 'text', mask: 'reds', required: true },
       ],
       { label: 'Nº Auto de Infração', type: 'auto-infracao', required: true },
-      { label: 'Materiais Apreendidos para Destinar à SEMAD', type: 'materiais-list', required: true },
+      { label: 'Materiais Apreendidos para Destinar à SEMAD', type: 'materiais-destino', required: true },
       { label: 'Observações', type: 'textarea' },
     ],
   },
@@ -1191,6 +1190,117 @@ function _coletarAutosDetalhe(fieldDiv){
                bens: bensEl?bensEl.value:'', bensDesc: (bensEl&&bensEl.value==='Sim')?bensDesc.trim():'' });
   });
   return out;
+}
+
+// ---------- Materiais apreendidos COM destinação (por item) — TCO/SEMAD ----------
+// Cada bem apreendido tem sua destinação: o que ficou ACAUTELADO sob guarda da PM
+// (vai para a fila "a entregar": TCO→juiz / SEMAD→órgão) é separado do que já se
+// resolveu na origem (entregue a terceiro, destruído, animal solto). Grava-se o
+// texto juntado (compat.) + um resumo legível + um JSON por item (MATERIAIS_DET_KEY,
+// lido pela tela de gestão) — mesmo padrão do Auto de Infração (AUTO_DET_KEY).
+const MATERIAIS_DET_KEY = 'Materiais — detalhes';
+const MAT_DESTINO_RESUMO_KEY = 'Destinação dos materiais';
+const MAT_DESTINOS = [
+  'Acautelado sob guarda da PM',
+  'Entregue a terceiro / fiel depositário',
+  'Destruído no local',
+  'Animal solto / devolvido à natureza',
+];
+const _g2 = 'style="display:grid;grid-template-columns:1fr 1fr;gap:8px"';
+// Conteúdo INTERNO de um item de material (sem o wrapper .mat-item).
+function _materialItemInner(primeira){
+  const optDest = MAT_DESTINOS.map(d => `<option>${d}</option>`).join('');
+  return `
+    <div class="mini-row mini-row-multi">
+      <div class="mini-subgrid" style="grid-template-columns:70px 1fr;">
+        <input type="text" placeholder="Qtd" data-numeric="1" data-mat-qtd="1">
+        <input type="text" placeholder="O que é (ex: Motosserra, Rede, Pássaro)" data-mat-desc="1"${primeira ? ' data-required="1"' : ''} data-label="Material apreendido (descrição)">
+      </div>
+      ${primeira ? '' : '<button type="button" class="mini-remove" aria-label="Remover">&times;</button>'}
+    </div>
+    <div class="field" style="margin:8px 0 0">
+      <label style="font-size:11px">Destinação do bem</label>
+      <select data-mat-dest${primeira ? ' data-required="1"' : ''} data-label="Destinação do bem"><option value="">Selecione…</option>${optDest}</select>
+    </div>
+    <div class="field" data-mat-when="Acautelado sob guarda da PM" style="display:none;margin:8px 0 0">
+      <label style="font-size:11px">Local de acautelamento</label>
+      <input type="text" data-mat-f="local" data-req data-label="Local de acautelamento" placeholder="Onde o material ficou guardado (ex.: paiol da Cia)">
+    </div>
+    <div data-mat-when="Entregue a terceiro / fiel depositário" style="display:none;margin:8px 0 0">
+      <div ${_g2}>
+        <div class="field"><label style="font-size:11px">Quem recebeu (nome)</label><input type="text" data-mat-f="recebedorNome" data-req data-label="Nome de quem recebeu"></div>
+        <div class="field"><label style="font-size:11px">Documento</label><input type="text" data-mat-f="recebedorDoc" placeholder="CPF/RG"></div>
+      </div>
+      <div ${_g2} style="margin-top:8px">
+        <div class="field"><label style="font-size:11px">Vínculo</label><select data-mat-f="recebedorVinculo"><option value="">Selecione…</option><option>Autuado</option><option>Terceiro / fiel depositário</option><option>Outro</option></select></div>
+        <div class="field"><label style="font-size:11px">Contato</label><input type="text" data-mat-f="recebedorContato" placeholder="Telefone"></div>
+      </div>
+    </div>
+    <div data-mat-when="Destruído no local" style="display:none;margin:8px 0 0">
+      <div ${_g2}>
+        <div class="field"><label style="font-size:11px">Método de destruição</label><input type="text" data-mat-f="metodo" data-req data-label="Método de destruição" placeholder="Ex.: incinerado, inutilizado"></div>
+        <div class="field"><label style="font-size:11px">Data</label><input type="date" data-mat-f="data" data-label="Data da destruição"></div>
+      </div>
+      <div class="field" style="margin-top:8px"><label style="font-size:11px">Motivo</label><input type="text" data-mat-f="motivo" placeholder="Motivo da destruição"></div>
+    </div>
+    <div data-mat-when="Animal solto / devolvido à natureza" style="display:none;margin:8px 0 0">
+      <div ${_g2}>
+        <div class="field"><label style="font-size:11px">Espécie / quantidade</label><input type="text" data-mat-f="especie" placeholder="Ex.: 2 pássaros (coleirinho)"></div>
+        <div class="field"><label style="font-size:11px">Local da soltura</label><input type="text" data-mat-f="localSoltura" data-req data-label="Local da soltura" placeholder="Município / referência / coordenada"></div>
+      </div>
+      <div class="field" style="margin-top:8px"><label style="font-size:11px">Condições</label><input type="text" data-mat-f="condicoes" placeholder="Condições do animal / da soltura"></div>
+    </div>
+    <div class="field" style="margin:8px 0 0">
+      <label style="font-size:11px">Testemunha (opcional)</label>
+      <div ${_g2}>
+        <input type="text" data-mat-f="testemunhaNome" placeholder="Nome da testemunha">
+        <input type="text" data-mat-f="testemunhaContato" placeholder="Documento / contato">
+      </div>
+    </div>`;
+}
+// Mostra/limpa o bloco da destinação escolhida e liga/desliga obrigatórios.
+function _materialDestToggle(item){
+  if (!item) return;
+  const dest = ((item.querySelector('[data-mat-dest]')||{}).value || '').trim();
+  item.querySelectorAll('[data-mat-when]').forEach(w => {
+    const show = w.dataset.matWhen === dest;
+    w.style.display = show ? '' : 'none';
+    w.querySelectorAll('[data-req]').forEach(inp => {
+      if (show) inp.setAttribute('data-required','1'); else inp.removeAttribute('data-required');
+    });
+    if (!show) w.querySelectorAll('input, textarea, select').forEach(i => { i.value = ''; });
+  });
+}
+// Coleta, por item preenchido (com descrição), {qtd, desc, destino, ...campos do destino, testemunha}.
+function _coletarMateriaisDetalhe(fieldDiv){
+  const out = [];
+  fieldDiv.querySelectorAll('.mat-item').forEach(item => {
+    const desc = ((item.querySelector('[data-mat-desc]')||{}).value || '').trim();
+    if (!desc) return;
+    const qtd = ((item.querySelector('[data-mat-qtd]')||{}).value || '').trim();
+    const destino = ((item.querySelector('[data-mat-dest]')||{}).value || '').trim();
+    const o = { qtd, desc, destino };
+    item.querySelectorAll('[data-mat-f]').forEach(el => {
+      const when = el.closest('[data-mat-when]');
+      if (when && when.dataset.matWhen !== destino) return;   // campo de outro destino (oculto)
+      const v = (el.value || '').trim();
+      if (v) o[el.dataset.matF] = v;
+    });
+    out.push(o);
+  });
+  return out;
+}
+// Resumo legível (p/ a revisão e p/ uma coluna na planilha).
+function _materiaisResumo(items){
+  return items.map(it => {
+    let extra = '';
+    const d = it.destino || '';
+    if (/terceiro|deposit/i.test(d)) extra = it.recebedorNome ? ` → ${it.recebedorNome}` : '';
+    else if (/destru/i.test(d))      extra = it.metodo ? ` (${it.metodo})` : '';
+    else if (/solto|natureza/i.test(d)) extra = it.localSoltura ? ` em ${it.localSoltura}` : '';
+    else if (/acautel/i.test(d))     extra = it.local ? ` em ${it.local}` : '';
+    return `${it.qtd ? it.qtd + ' ' : ''}${it.desc} — ${d || '(sem destinação)'}${extra}`;
+  }).join(' · ');
 }
 
 // ---------- Máscaras de campo (REDS e Ato de Fiscalização) ----------
@@ -2751,6 +2861,9 @@ function bindMiniLists(root){
           </div>
           <button type="button" class="mini-remove" aria-label="Remover">&times;</button>
         `;
+      } else if (kind === 'materiais-destino'){
+        row.className = 'mat-item';
+        row.innerHTML = _materialItemInner(false);
       } else if (kind === 'auto-infracao'){
         const labelTexto = fieldDiv.querySelector('label') ? fieldDiv.querySelector('label').textContent : '';
         row.className = 'auto-item';   // vira o wrapper (linha + painel), não só a mini-row
@@ -2791,6 +2904,16 @@ function bindMiniLists(root){
         }
       });
       fieldDiv.querySelectorAll('.auto-item').forEach(toggleDet);
+    }
+
+    // Materiais com destinação: ao escolher a destinação, mostra o bloco certo
+    // (local de acautelamento / dados de quem recebeu / destruição / soltura) e
+    // liga os obrigatórios daquele bloco. Delegado p/ cobrir itens adicionados.
+    if (kind === 'materiais-destino'){
+      fieldDiv.addEventListener('change', (e) => {
+        if (e.target && e.target.matches && e.target.matches('[data-mat-dest]')) _materialDestToggle(e.target.closest('.mat-item'));
+      });
+      fieldDiv.querySelectorAll('.mat-item').forEach(_materialDestToggle);
     }
   });
 }
@@ -3216,6 +3339,14 @@ function fieldInputHTML(field, idx){
       <div class="field"${showWhenAttr}${showWhenStyle}>
         <label>${field.label}</label>
         <textarea rows="3" placeholder="${field.label}"${requiredAttr}${labelAttr}></textarea>
+      </div>`;
+  }
+  if (field.type === 'materiais-destino'){
+    return `
+      <div class="field" data-mini-field data-mini-kind="materiais-destino" data-quantidade-label="${field.quantidadeLabel || ''}" data-local-label="${field.localLabel || ''}">
+        <label>${field.label}</label>
+        <div class="mini-list"><div class="mat-item">${_materialItemInner(true)}</div></div>
+        <button type="button" class="btn-add-mini">+ Adicionar material</button>
       </div>`;
   }
   if (field.type === 'materiais-list'){
@@ -4279,6 +4410,8 @@ function preencherEntradaPorLabel_(escopo, itemData){
   Object.keys(itemData).forEach(label => {
     if (label === SITUACAO_ROTULO_KEY) return; // tratada à parte (acima)
     if (label === AUTO_DET_KEY) return;        // detalhes por-auto: aplicados no bloco do Auto de Infração
+    if (label === MATERIAIS_DET_KEY) return;   // detalhes por-material: aplicados no bloco de Materiais
+    if (label === MAT_DESTINO_RESUMO_KEY) return; // resumo legível: derivado, não é um campo
     const valor = itemData[label];
     if (valor === undefined || valor === null || valor === '') return;
     const candidatos = Array.from(escopo.querySelectorAll('input, select, textarea'));
@@ -4306,6 +4439,32 @@ function preencherEntradaPorLabel_(escopo, itemData){
     // dado a cada edição (o valor ia crescendo, mesmo sem editar esse campo).
     // Aqui separamos certinho: Número vai pro 1º input, Ano pro 2º.
     const fieldDiv = el.closest('.field');
+    // Materiais com destinação: reconstrói os itens a partir do JSON (ou, p/
+    // relatórios antigos sem JSON, só as descrições do texto juntado).
+    if (fieldDiv && fieldDiv.dataset.miniKind === 'materiais-destino'){
+      let det = itemData[MATERIAIS_DET_KEY];
+      if (typeof det === 'string'){ try { det = JSON.parse(det); } catch(_){ det = null; } }
+      const addBtn = fieldDiv.querySelector('.btn-add-mini');
+      const itens = () => fieldDiv.querySelectorAll('.mat-item');
+      let arr = Array.isArray(det) ? det : null;
+      if (!arr){
+        arr = String(valor).split(/\s*·\s*|\s*,\s+(?=\d)|\s+e\s+/).map(s => s.trim()).filter(Boolean)
+                .map(s => { const m = s.match(/^(\d+)\s+(.*)$/); return m ? { qtd:m[1], desc:m[2] } : { desc:s }; });
+      }
+      arr.forEach((o, idx) => {
+        while (itens().length <= idx && addBtn){ addBtn.click(); }
+        const item = itens()[idx]; if (!item) return;
+        const q = item.querySelector('[data-mat-qtd]'); if (q && o.qtd != null) q.value = o.qtd;
+        const d = item.querySelector('[data-mat-desc]'); if (d && o.desc != null) d.value = o.desc;
+        const ds = item.querySelector('[data-mat-dest]');
+        if (ds && o.destino){ ds.value = o.destino; ds.dispatchEvent(new Event('change', { bubbles: true })); }
+        Object.keys(o).forEach(k => {
+          if (k === 'qtd' || k === 'desc' || k === 'destino') return;
+          const el2 = item.querySelector(`[data-mat-f="${k}"]`); if (el2) el2.value = o[k];
+        });
+      });
+      return;
+    }
     if (fieldDiv && fieldDiv.dataset.autoInfracao === '1'){
       // Extrai TODOS os pares "Número/Ano" do valor salvo (aceita vários autos e
       // ignora o marcador "(N autos)"). Recria uma linha para cada auto.
@@ -4707,6 +4866,26 @@ function collectCategoryEntries(id){
     const label = f.querySelector('label') ? f.querySelector('label').textContent : '';
     if (!label) return;
 
+    if (f.dataset.miniKind === 'materiais-destino'){
+      const items = _coletarMateriaisDetalhe(f);
+      const partes = items.map(it => `${it.qtd || ''} ${it.desc}`.trim());
+      campos[label] = juntarMateriais_(partes);                 // texto juntado (coluna existente)
+      const quantidadeLabel = f.dataset.quantidadeLabel;
+      if (quantidadeLabel){
+        const total = items.reduce((soma, it) => soma + (parseInt(it.qtd, 10) || 0), 0);
+        campos[quantidadeLabel] = total ? String(total) : '';
+      }
+      // Local de Acautelamento (coluna existente) = locais dos itens ACAUTELADOS.
+      const localLabel = f.dataset.localLabel;
+      if (localLabel){
+        const locs = [...new Set(items.filter(it => /acautel/i.test(it.destino)).map(it => it.local).filter(Boolean))];
+        campos[localLabel] = locs.join(' · ');
+      }
+      campos[MAT_DESTINO_RESUMO_KEY] = _materiaisResumo(items);  // resumo legível (revisão + coluna)
+      if (items.length) campos[MATERIAIS_DET_KEY] = JSON.stringify(items);   // JSON por item (gestão lê)
+      return;
+    }
+
     if (f.dataset.miniKind === 'materiais'){
       const linhas = Array.from(f.querySelectorAll('.mini-row')).map(row => ({
         qtd: (row.querySelector('[data-materiais-qtd]') || {}).value || '',
@@ -4784,7 +4963,7 @@ function buildCategorySummary(id){
   const entries = collectCategoryEntries(id);
   if (!entries.length) return '<p class="placeholder-note">Sem detalhes disponíveis.</p>';
   return entries.map((campos, idx) => {
-    const rows = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
+    const rows = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY && label !== MATERIAIS_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
     return `<table class="review-table review-entry"><tr><td colspan="2" class="review-entry-title">Item ${idx + 1}</td></tr>${rows}</table>`;
   }).join('');
 }
@@ -5040,7 +5219,7 @@ function buildReviewHTML(){
   const apoioEntries = collectApoioEntries();
   if (apoioEntries.length){
     const rows = apoioEntries.map((campos, idx) => {
-      const linhas = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
+      const linhas = Object.entries(campos).filter(([label]) => label !== AUTO_DET_KEY && label !== MATERIAIS_DET_KEY).map(([label, value]) => reviewRow(label, formatarDataBR(value))).join('');
       return `<table class="review-table review-entry"><tr><td colspan="2" class="review-entry-title">Equipe ${idx + 1}</td></tr>${linhas}</table>`;
     }).join('');
     html += `<div class="review-section"><h4>Equipe de Apoio <span class="review-count">${apoioEntries.length}</span></h4>${rows}</div>`;
