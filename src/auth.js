@@ -154,13 +154,38 @@ function tituloMil(s) {
 const FUNCOES_PADRAO = [
   { v: 'CMT CIA' }, { v: 'CMT PEL' }, { v: 'CMT GP' },
   { v: 'AUX P1' }, { v: 'AUX P2' }, { v: 'AUX P3' }, { v: 'AUX P4' }, { v: 'AUX P5' },
+  // Seção de Inteligência (Aux P2) — funções específicas da nossa Cia.
+  // O acesso delas é o mesmo do Aux P2 (ver _efetivo_pode/_eh_inteligencia no banco).
+  { v: 'CMT SI', t: 'Cmt SI' }, { v: 'AGENTE DE INTELIGENCIA', t: 'Agente de Inteligência' },
   { v: 'SRAI' }, { v: 'ASPM', t: 'ASPM — Assistente Administrativo' }, { v: 'OPERACIONAL' }
 ];
-/* Rótulo de exibição de uma função (usa o label fixo quando houver). */
+/* Canonicaliza uma função livre para a sigla-chave padrão (um dos .v acima),
+   ou null se não reconhecida. Mesmos critérios das checagens de acesso do banco
+   (ver _efetivo_pode em db/217 e _eh_inteligencia em db/278). Serve para que
+   variações gravadas ("Cmt Grupamento", "Comandante de Pelotão", CAIXA ALTA…)
+   sejam EXIBIDAS com o mesmo nome em todas as telas (Efetivo e Usuários). */
+function funcKey(v) {
+  const s = String(v == null ? '' : v).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  if (!s) return '';
+  const cmt = /\b(CMT|CMD|COMANDANTE)\b/.test(s);
+  if (/\bAGENTE\b/.test(s) && /INTELIG/.test(s)) return 'AGENTE DE INTELIGENCIA';
+  if (cmt && (/\bSI\b/.test(s) || /INTELIG/.test(s))) return 'CMT SI';
+  if (cmt && (/\bCIA\b/.test(s) || /COMPANHIA/.test(s))) return 'CMT CIA';
+  if (cmt && (/\bPEL\b/.test(s) || /PELOT/.test(s))) return 'CMT PEL';
+  if (cmt && (/\bGP\b/.test(s) || /GRUP/.test(s))) return 'CMT GP';
+  const mp = s.match(/\bP\s*([1-5])\b/);
+  if ((/\bAUX\b/.test(s) || /AUXILIAR/.test(s)) && mp) return 'AUX P' + mp[1];
+  if (/\bSRAI\b/.test(s)) return 'SRAI';
+  if (/\bASPM\b/.test(s)) return 'ASPM';
+  if (/\bOPERACIONAL\b/.test(s)) return 'OPERACIONAL';
+  return null;
+}
+/* Rótulo de exibição de uma função — sempre em Título, com o nome canônico
+   (usa o label fixo quando houver). Variações e CAIXA ALTA viram o nome padrão. */
 function funcRotulo(v) {
-  const k = String(v || '').toUpperCase().trim();
-  const f = FUNCOES_PADRAO.find(x => x.v === k);
-  return f ? (f.t || tituloMil(f.v)) : tituloMil(v);
+  const k = funcKey(v);
+  if (k) { const f = FUNCOES_PADRAO.find(x => x.v === k); if (f) return f.t || tituloMil(f.v); }
+  return tituloMil(v);
 }
 /* Preenche um <select> de Função com a lista padrão (value = sigla-chave). */
 function funcPreencherSelect(sel, { placeholder = 'Selecione' } = {}) {
