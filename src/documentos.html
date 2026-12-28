@@ -100,7 +100,7 @@
 <!-- Modal: publicar documento -->
 <div class="modal-overlay" id="modalForm">
   <div class="modal-box">
-    <div class="modal-head"><h3>Publicar documento</h3><button type="button" class="modal-close" id="fFechar">&times;</button></div>
+    <div class="modal-head"><h3 id="fTitulo">Publicar documento</h3><button type="button" class="modal-close" id="fFechar">&times;</button></div>
     <div class="modal-body">
       <div class="f-row">
         <label>Nome do documento <span class="req">*</span></label>
@@ -200,9 +200,9 @@ function podeGerenciar(){
   return ['admin_geral','admin','admin_pelotao','admin_gp'].includes(nivel) || f.startsWith('cmt') || f.startsWith('aux p');
 }
 
-const TIPOS = ['Memorando','Informativo','Informação','Ordem de Serviço','Legislação','Orientação','Instrução / Nota / Diretriz','Ofício','Outro'];
+const TIPOS = ['Memorando','Informativo','Informação','Ordem de Serviço','Procedimento Operacional Padrão - POP','Plano de Emprego Operacional - PLEMOP','Legislação','Orientação','Instrução / Nota / Diretriz','Ofício','Outro'];
 const ORIGENS = ['CPE','BPM MAmb','3ª Cia PM MAmb','DOP','CGA','EMPM','DABM','Academia de Polícia','Outro'];
-const ICONE_TIPO = { 'memorando':'📝','informativo':'📢','informação':'ℹ️','ordem de serviço':'📋','legislação':'⚖️','orientação':'🧭','instrução':'📘','ofício':'✉️' };
+const ICONE_TIPO = { 'memorando':'📝','informativo':'📢','informação':'ℹ️','ordem de serviço':'📋','procedimento operacional':'📑','plano de emprego':'🗺️','legislação':'⚖️','orientação':'🧭','instrução':'📘','ofício':'✉️' };
 function iconeDe(tipo){ const t=(tipo||'').toLowerCase(); for(const k in ICONE_TIPO){ if(t.indexOf(k)===0||t.indexOf(k)!==-1) return ICONE_TIPO[k]; } return '📄'; }
 const esc = s => (s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -254,6 +254,7 @@ function render(){
     const acoes = `
       <button class="btn-mini" data-ver="${i}">👁 Ver</button>
       <a class="btn-mini" href="${esc(downloadURL(d))}" target="_blank" rel="noopener" style="text-decoration:none;">⬇ Baixar</a>
+      ${ger?`<button class="btn-mini" data-edit="${i}">✏️ Editar</button>`:''}
       ${ger?`<button class="btn-mini danger" data-del="${i}">Excluir</button>`:''}`;
     return `<tr>
       <td><div style="font-weight:700">${iconeDe(d.tipo)} ${esc(d.nome||'—')}</div>
@@ -270,6 +271,7 @@ function render(){
     <thead><tr><th>DOCUMENTO</th><th>ORIGEM</th><th>Nº</th><th>DATA</th><th>ENVIADO POR</th><th>AÇÕES</th></tr></thead>
     <tbody>${linhas}</tbody></table>`;
   box.querySelectorAll('[data-ver]').forEach(b=>b.addEventListener('click',()=>verDoc(lista[+b.dataset.ver])));
+  box.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>abrirForm(lista[+b.dataset.edit])));
   box.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',()=>excluirDoc(lista[+b.dataset.del])));
 }
 
@@ -305,20 +307,40 @@ async function subirDrive(f){
 }
 
 const MAX_MB = 15;
-function abrirForm(){
-  preencherSelect(document.getElementById('iTipo'), TIPOS, 'Selecione o tipo');
-  preencherSelect(document.getElementById('iOrigem'), ORIGENS, 'Selecione a origem');
-  ['iNome','iNumero','iTipoOutro','iOrigemOutro','iObs'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('iData').value='';
-  document.getElementById('iArq').value='';
-  document.getElementById('arqNome').textContent='Clique para escolher o arquivo';
-  document.getElementById('wrapTipoOutro').style.display='none';
-  document.getElementById('wrapOrigemOutro').style.display='none';
-  document.getElementById('fMsg').textContent='';
-  document.getElementById('modalForm').classList.add('open');
+let editId = null;
+// Prefill de select com opção "Outro": casa valor conhecido, senão cai em "Outro" + texto livre.
+function setSelectOuOutro(sel, wrap, inp, lista, valor){
+  if(valor && lista.includes(valor)){ sel.value=valor; wrap.style.display='none'; inp.value=''; }
+  else if(valor){ sel.value='Outro'; wrap.style.display=''; inp.value=valor; }
+  else { sel.value=''; wrap.style.display='none'; inp.value=''; }
 }
-function fecharForm(){ document.getElementById('modalForm').classList.remove('open'); }
-document.getElementById('btnNovo').addEventListener('click', abrirForm);
+function abrirForm(doc){
+  const g = id => document.getElementById(id);
+  editId = (doc && doc.id) ? doc.id : null;
+  preencherSelect(g('iTipo'), TIPOS, 'Selecione o tipo');
+  preencherSelect(g('iOrigem'), ORIGENS, 'Selecione a origem');
+  g('fTitulo').textContent = editId ? 'Editar documento' : 'Publicar documento';
+  g('fSalvar').textContent = editId ? 'Salvar alterações' : 'Publicar';
+  g('iArq').value='';
+  g('fMsg').textContent=''; g('fMsg').style.color='var(--text-muted)';
+  if(editId){
+    g('iNome').value = doc.nome||'';
+    setSelectOuOutro(g('iTipo'), g('wrapTipoOutro'), g('iTipoOutro'), TIPOS, doc.tipo||'');
+    setSelectOuOutro(g('iOrigem'), g('wrapOrigemOutro'), g('iOrigemOutro'), ORIGENS, doc.origem||'');
+    g('iNumero').value = doc.numero||'';
+    g('iData').value = (doc.data_doc||'').slice(0,10);
+    g('iObs').value = doc.observacao||'';
+    g('arqNome').textContent = `Atual: ${doc.nome_arquivo||'arquivo'} — clique p/ TROCAR (opcional)`;
+  } else {
+    ['iNome','iNumero','iTipoOutro','iOrigemOutro','iObs'].forEach(id=>g(id).value='');
+    g('iData').value=''; g('iTipo').value=''; g('iOrigem').value='';
+    g('wrapTipoOutro').style.display='none'; g('wrapOrigemOutro').style.display='none';
+    g('arqNome').textContent='Clique para escolher o arquivo';
+  }
+  g('modalForm').classList.add('open');
+}
+function fecharForm(){ document.getElementById('modalForm').classList.remove('open'); editId=null; }
+document.getElementById('btnNovo').addEventListener('click', ()=>abrirForm());
 document.getElementById('fFechar').addEventListener('click', fecharForm);
 document.getElementById('fCancelar').addEventListener('click', fecharForm);
 document.getElementById('iTipo').addEventListener('change', e=>{ document.getElementById('wrapTipoOutro').style.display = e.target.value==='Outro'?'':'none'; });
@@ -340,19 +362,23 @@ document.getElementById('fSalvar').addEventListener('click', async ()=>{
   if(!nome){ msg.textContent='Informe o nome do documento.'; return; }
   if(!tipo){ msg.textContent='Selecione (ou especifique) o tipo.'; return; }
   if(!origem){ msg.textContent='Selecione (ou especifique) a origem.'; return; }
-  if(!arq){ msg.textContent='Escolha o arquivo.'; return; }
-  if(arq.size > MAX_MB*1048576){ msg.textContent=`Arquivo acima de ${MAX_MB} MB.`; return; }
+  if(!editId && !arq){ msg.textContent='Escolha o arquivo.'; return; }   // novo exige arquivo; edição pode manter
+  if(arq && arq.size > MAX_MB*1048576){ msg.textContent=`Arquivo acima de ${MAX_MB} MB.`; return; }
 
   const btn = document.getElementById('fSalvar');
   btn.disabled = true;
   try{
-    msg.style.color='var(--text-muted)'; msg.textContent='Enviando o arquivo para o Drive…';
-    const up = await subirDrive(arq);
-    msg.textContent='Registrando…';
-    await _sbRpc('documentos_registrar', { p_token: sessao.token, p_dados: {
-      nome, tipo, origem, numero, data_doc:data, observacao:obs,
-      nome_arquivo:arq.name, drive_id:up.id, link:up.link, tamanho:arq.size
-    }});
+    msg.style.color='var(--text-muted)';
+    let fileFields = {};
+    if(arq){
+      msg.textContent='Enviando o arquivo para o Drive…';
+      const up = await subirDrive(arq);
+      fileFields = { nome_arquivo:arq.name, drive_id:up.id, link:up.link, tamanho:arq.size };
+    }
+    const dados = Object.assign({ nome, tipo, origem, numero, data_doc:data, observacao:obs }, fileFields);
+    msg.textContent = editId ? 'Salvando…' : 'Registrando…';
+    if(editId) await _sbRpc('documentos_atualizar', { p_token: sessao.token, p_id: editId, p_dados: dados });
+    else       await _sbRpc('documentos_registrar', { p_token: sessao.token, p_dados: dados });
     fecharForm();
     carregar();
   }catch(e){ msg.style.color='#ef5350'; msg.textContent='Erro: '+e.message; }
