@@ -58,8 +58,8 @@
       ${item('ri','ri.html','🔥','FTP / RI')}
       ${item('emergencia','emergencia.html','🚨','Emergência Amb.')}
       ${item('mc','mc.html','🛰️','Monitoramento Contínuo')}
-      ${item('mat-tco','materiais-tco-semad.html?aba=TCO','📦','Materiais Acautelados - TCO')}
-      ${item('mat-semad','materiais-tco-semad.html?aba=SEMAD','♻️','Materiais Acautelados - SEMAD')}
+      <a class="rd-item${on('mat-tco')}" href="materiais-tco-semad.html?aba=TCO" data-tip="Materiais Acautelados - TCO"><span>📦</span><span class="lbl">Materiais - TCO</span></a>
+      <a class="rd-item${on('mat-semad')}" href="materiais-tco-semad.html?aba=SEMAD" data-tip="Materiais Acautelados - SEMAD"><span>♻️</span><span class="lbl">Materiais - SEMAD</span></a>
       ${item('ima','ima.html','🛣️','Apoio ao IMA')}
       ${item('dashboard','dashboard-demandas.html','📊','Dashboard')}
       ${isAG ? item('relatorio','relatorio-demandas.html','📈','Relatório') : ''}`;
