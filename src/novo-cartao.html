@@ -856,8 +856,11 @@ function _vincTag(key){
   else { ico='🗂️'; msg=`Já inserida no Cartão nº ${n}${emp}, aguardando atendimento`; }
   return ` <span title="${_esc(msg)}" style="cursor:help;vertical-align:middle">${ico}</span>`;
 }
+// Demanda JÁ atendida por completo (TOTAL) em outro cartão → já resolvida/baixada:
+// não precisa ser oferecida de novo no "Puxar pendente" (some da lista e das contagens).
+function _vincConcluida(p){ const v=p&&VINC[(p.tipo||'')+':'+(p.numero||'')]; return !!(v && v.atendida==='TOTAL'); }
 // Linha compacta marcável de um vizinho
-function _pendMiniRow(k){ const p=PEND[k]; if(!p) return ''; const dup=_dupOf(p);
+function _pendMiniRow(k){ const p=PEND[k]; if(!p||_vincConcluida(p)) return ''; const dup=_dupOf(p);
   return `<label style="display:flex;gap:8px;align-items:flex-start;border:1px dashed var(--border-mid);border-radius:7px;padding:7px 10px;margin:0 0 6px 0;${dup?'opacity:.5':''}">`
     +`<input type="checkbox" ${dup?'disabled':''} ${PSEL.has(k)?'checked':''} onchange="togglePSel(${k},this.checked)" style="margin-top:2px;width:auto">`
     +`<span style="font-size:12px"><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 '+_esc(p.municipio)):''}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${dup?' · <i>já no cartão</i>':''}${_vincTag(p.tipo+':'+p.numero)}`
@@ -876,10 +879,11 @@ function toggleExpEnd(i){ const key=i+':end'; if(PEXP[key]){ delete PEXP[key]; r
 function renderPendentes(){
   const box=document.getElementById('plista');
   const ja=new Set(DEM.filter(d=>d.origem).map(d=>d.origem.tipo+':'+d.origem.numero));
-  const tipos=[...new Set(PEND.map(p=>p.tipoLabel))];
+  const vis=PEND.filter(p=>!_vincConcluida(p));  // oculta as já atendidas (TOTAL) em outro cartão
+  const tipos=[...new Set(vis.map(p=>p.tipoLabel))];
   const chips = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">`
-    + `<button type="button" class="pchip${PFILTRO===''?' on':''}" onclick="setPFiltro('')">Todas (${PEND.length})</button>`
-    + tipos.map(t=>`<button type="button" class="pchip${PFILTRO===t?' on':''}" onclick="setPFiltro('${String(t).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">${_esc(t)} (${PEND.filter(p=>p.tipoLabel===t).length})</button>`).join('')
+    + `<button type="button" class="pchip${PFILTRO===''?' on':''}" onclick="setPFiltro('')">Todas (${vis.length})</button>`
+    + tipos.map(t=>`<button type="button" class="pchip${PFILTRO===t?' on':''}" onclick="setPFiltro('${String(t).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">${_esc(t)} (${vis.filter(p=>p.tipoLabel===t).length})</button>`).join('')
     + `</div>`;
   const bq=_norm(PBUSCA||'');
   // índice de coordenadas (MC via coordenadas/KML) p/ os badges de proximidade "+N"
@@ -901,7 +905,7 @@ function renderPendentes(){
       +(viz?`<div style="margin-top:4px;color:var(--text-hint)"><b>Próxima(s):</b> ${viz}</div>`:'')
       +`</div>`;
   }
-  let base=PEND.map((p,i)=>({p,i})).filter(x=>(!PFILTRO||x.p.tipoLabel===PFILTRO) && (!bq || _norm((x.p.numero||'')+' '+(x.p.texto||'')+' '+(x.p.municipio||'')).includes(bq)));
+  let base=PEND.map((p,i)=>({p,i})).filter(x=>!_vincConcluida(x.p) && (!PFILTRO||x.p.tipoLabel===PFILTRO) && (!bq || _norm((x.p.numero||'')+' '+(x.p.texto||'')+' '+(x.p.municipio||'')).includes(bq)));
   if(PNEAR) base=base.filter(x=>PNEAR.set.has(x.i));
   const _pc={vencido:0,vence10:0,noprazo:0,semprazo:0};
   base.forEach(x=>{ _pc[_prazoBucket(x.p.prazo)||'semprazo']++; });
