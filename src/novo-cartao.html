@@ -701,6 +701,7 @@ async function abrirPendentes(){
   if(res.erro){ document.getElementById('plista').innerHTML=''; document.getElementById('pmsg').innerHTML='<span style="color:#ef9a9a">'+_esc(res.erro)+'</span>'; return; }
   if(!PEND.length){ document.getElementById('plista').innerHTML='<div class="hint">Nenhuma demanda pendente para este grupamento.</div>'; return; }
   PFILTRO=''; PPRAZO=''; PBUSCA=''; PNEAR=null; PEXP={}; PSEL.clear(); const bb=document.getElementById('p-busca'); if(bb) bb.value=''; renderPendentes();
+  carregarVinc();  // assíncrono: adiciona o selo 🗂️/✅ das demandas já em outro cartão
   // aviso não-fatal (ex.: falha ao buscar visitas) — mostra sem esconder a lista
   if(res.warn){ document.getElementById('pmsg').innerHTML='<span style="color:#ffcc80;font-size:12px">⚠ '+_esc(res.warn)+'</span>'; }
 }
@@ -831,11 +832,33 @@ function _opNatSet(i, code){ const p=PEND[i]; if(!p||p.tipo!=='operacao'||!p.cri
 // PEXP: chave "<anchor>:<raio|end>" -> array de índices vizinhos (sem o âncora).
 let PEXP={};
 function _dupOf(p){ return !!(p && DEM.some(d=>d.origem && (d.origem.tipo+':'+d.origem.numero)===((p.tipo||'')+':'+(p.numero||'')))); }
+// ── Vínculo com OUTROS cartões já salvos (RPC cartao_demandas_vinculadas) ──
+// VINC[ "tipo:numero" ] = { numero, atendida, ano }. Ícone discreto + tooltip,
+// só quando a demanda já está em algum cartão. NÃO bloqueia reinserir.
+let VINC={};
+async function carregarVinc(){
+  VINC={};
+  try{
+    const r=await fetch(`${API}/rest/v1/rpc/cartao_demandas_vinculadas`,{method:'POST',headers:H,body:JSON.stringify({p_token:S.token})});
+    if(r.ok){ (await r.json()||[]).forEach(v=>{ if(v.chave && !VINC[v.chave]) VINC[v.chave]={numero:v.cartao_numero, atendida:(v.atendida||'').toUpperCase(), ano:v.ano}; }); }
+  }catch(_){}
+  renderPendentes();
+}
+// Selo discreto (🗂️/✅) com a mensagem no title (tooltip ao passar o mouse).
+function _vincTag(key){
+  const v=VINC[key]; if(!v) return '';
+  const n=v.numero||('—'); let msg, ico;
+  if(v.atendida==='TOTAL'){ ico='✅'; msg=`Já atendida no Cartão nº ${n}`; }
+  else if(v.atendida==='PARCIAL'){ ico='🗂️'; msg=`Já no Cartão nº ${n} — em andamento (diligência)`; }
+  else if(v.atendida==='NAO'){ ico='🗂️'; msg=`Já inserida no Cartão nº ${n}, mas não foi atendida`; }
+  else { ico='🗂️'; msg=`Já inserida no Cartão nº ${n}, aguardando atendimento`; }
+  return ` <span title="${_esc(msg)}" style="cursor:help;vertical-align:middle">${ico}</span>`;
+}
 // Linha compacta marcável de um vizinho
 function _pendMiniRow(k){ const p=PEND[k]; if(!p) return ''; const dup=_dupOf(p);
   return `<label style="display:flex;gap:8px;align-items:flex-start;border:1px dashed var(--border-mid);border-radius:7px;padding:7px 10px;margin:0 0 6px 0;${dup?'opacity:.5':''}">`
     +`<input type="checkbox" ${dup?'disabled':''} ${PSEL.has(k)?'checked':''} onchange="togglePSel(${k},this.checked)" style="margin-top:2px;width:auto">`
-    +`<span style="font-size:12px"><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 '+_esc(p.municipio)):''}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${dup?' · <i>já no cartão</i>':''}`
+    +`<span style="font-size:12px"><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 '+_esc(p.municipio)):''}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${dup?' · <i>já no cartão</i>':''}${_vincTag(p.tipo+':'+p.numero)}`
     +`${p.resumo?('<br><span style="color:var(--text-muted)">'+_esc(p.resumo.slice(0,120))+'</span>'):''}</span></label>`;
 }
 function toggleExpProx(i,raio){ const key=i+':'+raio; if(PEXP[key]){ delete PEXP[key]; renderPendentes(); return; }
@@ -905,7 +928,7 @@ function renderPendentes(){
     }});
     return `<label style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border-mid);border-radius:8px;padding:10px 12px;margin-bottom:8px;${dup?'opacity:.5':''}">
       <input type="checkbox" data-i="${i}" ${dup?'disabled':''} ${PSEL.has(i)?'checked':''} onchange="togglePSel(${i},this.checked)" style="margin-top:3px;width:auto">
-      <span><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 <b>'+_esc(p.municipio)+'</b>'):''}${p.operacao?(' <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#c9a227;color:#1a1200;font-size:10.5px;font-weight:800;vertical-align:middle">'+_esc(p.operacao)+'</span>'):''}${near}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${p.pog?(' · <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#2e7d32;color:#fff;font-size:10.5px;font-weight:700;vertical-align:middle">✅ POG já visitou '+_esc(p.pog)+'</span>'):''}${p.situacao?(' · '+_esc(p.situacao)):''}${(Array.isArray(p.anexos)&&p.anexos.length)?(' · 📎 '+p.anexos.length+' anexo(s)'):''}${dup?' · <i>já no cartão</i>':''}<br>
+      <span><b style="color:var(--gold-light)">${_esc(p.tipoLabel)} ${_esc(p.numero)}</b>${p.municipio?(' · 📍 <b>'+_esc(p.municipio)+'</b>'):''}${p.operacao?(' <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#c9a227;color:#1a1200;font-size:10.5px;font-weight:800;vertical-align:middle">'+_esc(p.operacao)+'</span>'):''}${near}${_prazoTag(p.prazo)}${_diasTag(p.diasBadge)}${p.pog?(' · <span style="display:inline-block;padding:0 7px;border-radius:9px;background:#2e7d32;color:#fff;font-size:10.5px;font-weight:700;vertical-align:middle">✅ POG já visitou '+_esc(p.pog)+'</span>'):''}${p.situacao?(' · '+_esc(p.situacao)):''}${(Array.isArray(p.anexos)&&p.anexos.length)?(' · 📎 '+p.anexos.length+' anexo(s)'):''}${dup?' · <i>já no cartão</i>':''}${_vincTag(p.tipo+':'+p.numero)}<br>
       ${p.resumo?`<span style="font-size:12px;color:var(--text-muted)">${_esc(p.resumo.slice(0,160))}</span><br>`:''}
       ${p.endereco?`<span style="font-size:11px;color:var(--text-hint)">📍 ${_esc(p.endereco)}</span>`:''}${opSel}</span></label>`+expHtml;
   }).join('') : '<div class="hint">Nenhuma pendente'+(PNEAR?' próxima':' deste tipo')+'.</div>';
