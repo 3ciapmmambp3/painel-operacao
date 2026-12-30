@@ -248,7 +248,13 @@ function grupLabelCurto(v) {
   const gp = (s.match(/(\d+)\s*GP/i) || [])[1];
   const pel = (s.match(/(\d+)\s*PEL/i) || [])[1];
   if (!pel) return s;
-  return (gp ? gp + ' GP / ' : '') + pel + ' PEL / 3 Cia PM MAmb';
+  // Cidade/sede = último trecho após a última barra (quando não for o próprio "… MAmb").
+  // Ajuda quem não identifica o GP só pelo número. Ex.: "1 GP / 4 PEL / 3 Cia PM MAmb / TEOFILO OTONI".
+  const partes = s.split('/').map(x => x.trim()).filter(Boolean);
+  const ultimo = partes.length ? partes[partes.length - 1] : '';
+  const cidade = /mamb/i.test(ultimo) ? '' : ultimo;
+  const base = (gp ? gp + ' GP / ' : '') + pel + ' PEL / 3 Cia PM MAmb';
+  return cidade ? base + ' / ' + cidade : base;
 }
 /* Preenche um <select> de Lotação (optgroups por pelotão). value = canônico. */
 function grupPreencherSelect(sel, { placeholder = 'Selecione a Lotação' } = {}) {
