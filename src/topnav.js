@@ -116,6 +116,7 @@
       {ic:'📦', t:'Material e Patrimônio', soon:true},
     ],
     p5: [
+      {ic:'🎂', t:'Aniversariantes da Companhia', h:'hub-p5.html'},
       {ic:'📣', t:'Divulgação de Operações', soon:true},
       {ic:'📰', t:'Notícias e Releases', soon:true},
       {ic:'📱', t:'Redes e Clipping', soon:true},
