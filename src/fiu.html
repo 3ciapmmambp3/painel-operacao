@@ -252,13 +252,27 @@ function renderMinha(){
     </div>
     <div class="my-actions">
       <button class="btn-gold" id="btnModelo">⬇️ Baixar modelo (preencher à mão)</button>
-      <button class="btn-outline" id="btnAnexar">📎 Anexar FIU assinada</button>
+      <button class="btn-outline" id="btnAnexar">📎 ${a&&a.anexo_link?'Reenviar / trocar anexo':'Anexar FIU assinada'}</button>
+      ${a && !a.conferido_em && !a.fisico_em ? '<button class="btn-outline" id="btnExcluir" style="border-color:#ef5350;color:#ef5350;">🗑️ Excluir anexo</button>' : ''}
     </div>
+    ${a && (a.conferido_em || a.fisico_em) ? `<div style="font-size:11px;color:var(--text-muted);margin-top:6px;">Este anexo já foi conferido/recebido pela P2. Para corrigir, procure a seção de Inteligência.</div>` : ''}
     <div class="fiu-lembrete">📌 <b>Lembrete:</b> após anexar, não esqueça de <b>encaminhar o documento físico</b> (original assinado) à <b>seção de Inteligência (P2)</b>.</div>
     ${hist?`<div class="my-hist"><div style="font-size:10.5px;text-transform:uppercase;color:var(--text-muted);font-weight:700;letter-spacing:.5px;">Histórico</div>${hist}</div>`:''}
   `;
   document.getElementById('btnAnexar').onclick = abrirAnexo;
   document.getElementById('btnModelo').onclick = ()=>gerarPDF({}, true);
+  const bExcl = document.getElementById('btnExcluir'); if(bExcl) bExcl.onclick = excluirMinha;
+}
+async function excluirMinha(){
+  const a = MINHA && MINHA.atual; if(!a) return;
+  if(a.conferido_em || a.fisico_em){ alert('Este anexo já foi conferido/recebido pela P2. Procure a seção de Inteligência para corrigir.'); return; }
+  if(!confirm('Excluir o anexo enviado?\n\nSua FIU volta a ficar PENDENTE e você poderá anexar novamente.')) return;
+  const b=document.getElementById('btnExcluir'); if(b) b.disabled=true;
+  try{
+    await _sbRpc('fiu_excluir', { p_token: sessao.token, p_ficha_id: a.id });
+    await carregarMinha();
+    if(podeGerir()) carregarLista();
+  }catch(e){ alert('Erro ao excluir: '+e.message); if(b) b.disabled=false; }
 }
 function preencherComMe(d){
   const me = MINHA && MINHA.me || {};
@@ -548,6 +562,7 @@ function renderLista(){
     const pdf = r.tem_dados ? `<button class="btn-mini" data-pdf="${i}">📄 PDF</button>` : '';
     const conf = `<button class="btn-mini ${r.conferido_em?'on':''}" data-conf="${i}">${r.conferido_em?'✔ Conferida':'Conferir'}</button>`;
     const fis  = `<button class="btn-mini ${r.fisico_em?'on':''}" data-fis="${i}">${r.fisico_em?'📥 Recebida':'Via física'}</button>`;
+    const del  = r.ficha_id ? `<button class="btn-mini danger" data-del="${i}" title="Excluir anexo/ficha">🗑️</button>` : '';
     const confQuem = [r.conferido_por_posto, r.conferido_por_nome].filter(Boolean).join(' ');
     const fisQuem  = [r.fisico_por_posto, r.fisico_por_nome].filter(Boolean).join(' ');
     const confTxt = r.conferido_em ? `<span class="ok-tick">✔</span> ${fmtData(r.conferido_em)}<br><span style="font-size:10px;color:var(--text-muted)">${esc(confQuem)}${r.conferido_por_matricula?` · Nº PM ${esc(r.conferido_por_matricula)}`:''}</span>` : '<span class="muted-dash">—</span>';
@@ -561,7 +576,7 @@ function renderLista(){
       <td style="font-size:12px">${envio}</td>
       <td style="font-size:12px">${confTxt}</td>
       <td style="font-size:12px">${fisTxt}</td>
-      <td><div class="doc-acoes">${baixar}${pdf}${conf}${fis}</div></td>
+      <td><div class="doc-acoes">${baixar}${pdf}${conf}${fis}${del}</div></td>
     </tr>`;
   }).join('');
   const pager = totPg>1 ? `<div style="display:flex;align-items:center;justify-content:center;gap:12px;padding:12px 0 2px;">
@@ -576,6 +591,7 @@ function renderLista(){
   box.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>verPdf(lista[+b.dataset.pdf]));
   box.querySelectorAll('[data-conf]').forEach(b=>b.onclick=()=>toggleConf(lista[+b.dataset.conf]));
   box.querySelectorAll('[data-fis]').forEach(b=>b.onclick=()=>toggleFis(lista[+b.dataset.fis]));
+  box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>excluirFicha(lista[+b.dataset.del]));
   const pv=document.getElementById('fiuPrev'), nx=document.getElementById('fiuNext');
   if(pv) pv.onclick=()=>{ fiuPag--; renderLista(); window.scrollTo({top:0,behavior:'smooth'}); };
   if(nx) nx.onclick=()=>{ fiuPag++; renderLista(); window.scrollTo({top:0,behavior:'smooth'}); };
@@ -595,6 +611,12 @@ async function toggleConf(r){
 async function toggleFis(r){
   try{ await _sbRpc('fiu_fisico', { p_token: sessao.token, p_ficha_id: r.ficha_id, p_recebido: !r.fisico_em }); carregarLista(); }
   catch(e){ alert(e.message); }
+}
+async function excluirFicha(r){
+  if(!r.ficha_id) return;
+  if(!confirm(`Excluir o anexo/ficha de ${r.posto_graduacao||''} ${r.nome_completo||''}?\n\nO militar volta a ficar PENDENTE e poderá anexar novamente.`)) return;
+  try{ await _sbRpc('fiu_excluir', { p_token: sessao.token, p_ficha_id: r.ficha_id }); carregarMinha(); carregarLista(); }
+  catch(e){ alert('Erro ao excluir: '+e.message); }
 }
 function fiuFiltrar(){ fiuPag=1; renderLista(); }
 ['fPel','fGp','fStatus'].forEach(id=>document.getElementById(id).addEventListener('change', fiuFiltrar));
