@@ -21,7 +21,7 @@
     .row{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:14px;}
     .fld{flex:1;min-width:220px;}
     .fld label{display:block;font-size:10.5px;color:var(--text-muted);text-transform:uppercase;font-weight:700;margin-bottom:5px;}
-    .fld input{width:100%;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:7px;padding:9px 11px;font-size:14px;box-sizing:border-box;}
+    .fld input, .fld select{width:100%;background:var(--bg-dark);color:var(--text-white);border:1px solid var(--border);border-radius:7px;padding:9px 11px;font-size:14px;box-sizing:border-box;}
     .preview-wrap{margin-top:16px;text-align:center;}
     #cv{max-width:100%;height:auto;border-radius:8px;border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,.35);}
     .acts{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:16px;}
@@ -60,10 +60,15 @@
 <main class="wrap">
   <div class="card">
     <h2>🎂 Cartão de Aniversário</h2>
-    <div class="sub">Digite o nome do aniversariante, escolha o modelo e baixe o cartão para enviar no WhatsApp.</div>
+    <div class="sub">O cartão já vem pronto para o aniversariante do dia. Escolha o modelo e baixe para enviar no WhatsApp.</div>
+    <div class="sub" id="statusHoje" style="margin-top:7px;color:#d98cc8;font-weight:700;"></div>
     <div class="row">
+      <div class="fld" id="pessoaWrap" style="display:none;">
+        <label>Aniversariante do dia</label>
+        <select id="pessoa"></select>
+      </div>
       <div class="fld">
-        <label>Nome do aniversariante</label>
+        <label>Nome no cartão</label>
         <input type="text" id="nome" placeholder="Ex.: 3º Sgt PM Joabe" autocomplete="off">
       </div>
     </div>
@@ -181,13 +186,41 @@ document.getElementById('prev').onclick = ()=>{ sel=(sel-1+CARDS.length)%CARDS.l
 document.getElementById('next').onclick = ()=>{ sel=(sel+1)%CARDS.length; marcarThumb(); desenhar(); };
 let _t; document.getElementById('nome').addEventListener('input', ()=>{ clearTimeout(_t); _t=setTimeout(desenhar, 180); });
 
-// init: nome e modelo via URL (?nome=...&m=)
-(function(){
+const escH = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const nomeDe = a => `${a.posto_graduacao||''} ${a.nome_guerra||a.nome_completo||''}`.trim();
+async function aniversariantesHoje(){
+  try{ const l = await _sbRpc('aniversariantes_mes', { p_token: sessao.token }) || [];
+    return (Array.isArray(l)?l:[]).filter(a=>a.is_hoje); }
+  catch(e){ return []; }
+}
+
+// init: ?nome= tem prioridade; senão carrega o(s) aniversariante(s) do dia.
+(async function(){
+  montarThumbs();
   const q = new URLSearchParams(location.search);
-  const nm = q.get('nome'); if(nm) document.getElementById('nome').value = nm;
+  const nm = q.get('nome');
   const m = parseInt(q.get('m'),10);
-  sel = (!isNaN(m) && m>=1 && m<=CARDS.length) ? (m-1) : hashIdx(nm||'');
-  montarThumbs(); marcarThumb(); desenhar();
+  if(nm){
+    document.getElementById('nome').value = nm;
+    sel = (!isNaN(m) && m>=1 && m<=CARDS.length) ? (m-1) : hashIdx(nm);
+    marcarThumb(); desenhar(); return;
+  }
+  const hoje = await aniversariantesHoje();
+  const status = document.getElementById('statusHoje');
+  if(hoje.length){
+    const selP = document.getElementById('pessoa');
+    selP.innerHTML = hoje.map((a,i)=>`<option value="${i}">${escH(nomeDe(a))}</option>`).join('');
+    const aplicar = ()=>{ const a=hoje[+selP.value]; const n=nomeDe(a);
+      document.getElementById('nome').value=n; sel=hashIdx(n); marcarThumb(); desenhar(); };
+    selP.onchange = aplicar;
+    status.textContent = hoje.length>1 ? `🎂 ${hoje.length} aniversariantes hoje — escolha abaixo.` : '🎂 Aniversariante de hoje — cartão pronto!';
+    if(hoje.length>1) document.getElementById('pessoaWrap').style.display='';
+    aplicar();
+  } else {
+    status.textContent = 'Nenhum aniversariante hoje — digite um nome para gerar o cartão.';
+    status.style.color = 'var(--text-muted)';
+    sel = 0; marcarThumb(); desenhar();
+  }
 })();
 </script>
 
