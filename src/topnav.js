@@ -117,6 +117,7 @@
     ],
     p5: [
       {ic:'🎂', t:'Aniversariantes da Companhia', h:'hub-p5.html'},
+      {ic:'🎴', t:'Cartão de Aniversário', h:'cartao-aniversario.html'},
       {ic:'📣', t:'Divulgação de Operações', soon:true},
       {ic:'📰', t:'Notícias e Releases', soon:true},
       {ic:'📱', t:'Redes e Clipping', soon:true},
