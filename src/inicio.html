@@ -499,6 +499,23 @@ async function carregarAvisosMeuDia(){
   const _fmtD=s=>{ if(!s) return ''; const m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return `${m[3]}/${m[2]}/${m[1]}`; const d=new Date(s); return isNaN(d.getTime())?String(s).slice(0,10):d.toLocaleDateString('pt-BR'); };
   const _esc=s=>(s==null?'':String(s)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const avisos=[];
+  /* 0.a) 🎂 Aniversariante(s) do dia — da Companhia (todos veem, para
+     parabenizar o colega). Usa aniversariantes_mes (is_hoje). Sem data de
+     nascimento cadastrada, ninguém aparece. */
+  try{
+    const rb=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/aniversariantes_mes`,{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({p_token:sessao.token})});
+    if(rb.ok){ const todos=await rb.json();
+      const hoje=(Array.isArray(todos)?todos:[]).filter(a=>a.is_hoje);
+      if(hoje.length){
+        const teasers=hoje.map(a=>{
+          const nome=`${_esc(a.posto_graduacao||'')} ${_esc(a.nome_guerra||a.nome_completo||'')}`.trim();
+          const gp=grupLabelCurto(a.grupamento_id)||'';
+          return `<div style="font-size:12px;color:var(--text-muted);padding:6px 0 6px 29px;border-top:1px dashed var(--border);"><b style="color:var(--text-white);">${nome}</b>${gp?` · 🏠 ${_esc(gp)}`:''}</div>`;
+        }).join('');
+        avisos.push({aniver:true,n:hoje.length,teasers});
+      }
+    }
+  }catch(e){}
   /* 0.z) Atualização cadastral solicitada pela Aux P1 — aparece enquanto a
      campanha estiver aberta e o militar ainda não tiver confirmado. É pessoal:
      meus_dados_ler devolve só o próprio registro. */
@@ -860,6 +877,14 @@ async function carregarAvisosMeuDia(){
   if(!avisos.length){ box.innerHTML=''; return; }
   box.innerHTML = `<div class="avisos-hdr"><span class="avisos-bell">🔔</span> <span>Avisos para você</span></div><div class="avisos-card">`
     + avisos.map(a=>{
+        if(a.aniver){
+          return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);">
+            <div style="display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text-white);">
+              <span style="font-size:17px;flex-shrink:0;">🎂</span>
+              <span style="flex:1;min-width:0;"><b>Aniversariante${a.n>1?'s':''} de hoje</b> ${a.n>1?`(${a.n})`:''} — passe um alô e parabenize o colega! 🎉</span>
+            </div>${a.teasers}
+          </div>`;
+        }
         if(a.missao){
           return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);">
             <div style="display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text-white);">
