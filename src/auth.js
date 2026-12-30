@@ -256,6 +256,18 @@ function grupLabelCurto(v) {
   const base = (gp ? gp + ' GP / ' : '') + pel + ' PEL / 3 Cia PM MAmb';
   return cidade ? base + ' / ' + cidade : base;
 }
+
+/* Quem acessa o Cartão de Aniversário (P5): Admin Geral, Aux P1, Aux P2,
+   Comandante de Pelotão e Comandante de Cia. */
+function podeCartaoAniversario(s){
+  s = s || {};
+  const nivel = (s.nivel_acesso || '');
+  const f = (s.funcao || '').toLowerCase();
+  if (nivel === 'admin_geral') return true;
+  if (/aux\s*p?\s*1/.test(f) || /aux\s*p?\s*2/.test(f)) return true;
+  if (/(cmt|comandante)/.test(f) && (/\bcia\b/.test(f) || /pelot|\bpel\b/.test(f))) return true;
+  return false;
+}
 /* Preenche um <select> de Lotação (optgroups por pelotão). value = canônico. */
 function grupPreencherSelect(sel, { placeholder = 'Selecione a Lotação' } = {}) {
   if (!sel) return;
