@@ -257,13 +257,13 @@ function grupLabelCurto(v) {
   return cidade ? base + ' / ' + cidade : base;
 }
 
-/* Quem acessa o Cartão de Aniversário (P5): Admin Geral, Aux P1, Aux P2,
-   Comandante de Pelotão e Comandante de Cia. */
+/* Quem acessa o Cartão de Aniversário (P5): Admin Geral, Admin Pelotão
+   (Auxiliar do Pelotão), Aux P1, Aux P2, Comandante de Pelotão e Cmt de Cia. */
 function podeCartaoAniversario(s){
   s = s || {};
   const nivel = (s.nivel_acesso || '');
   const f = (s.funcao || '').toLowerCase();
-  if (nivel === 'admin_geral') return true;
+  if (nivel === 'admin_geral' || nivel === 'admin_pelotao') return true;
   if (/aux\s*p?\s*1/.test(f) || /aux\s*p?\s*2/.test(f)) return true;
   if (/(cmt|comandante)/.test(f) && (/\bcia\b/.test(f) || /pelot|\bpel\b/.test(f))) return true;
   return false;

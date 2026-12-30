@@ -166,10 +166,10 @@
     const podeSrai = nivel === 'admin_geral'
       || /srai/.test(funcao)
       || (/(cmt|comandante)/.test(funcao) && /\bcia\b/.test(funcao));
-    // Cartão de Aniversário (P5): Admin Geral, Aux P1, Aux P2, Cmt Pelotão, Cmt Cia.
+    // Cartão de Aniversário (P5): Admin Geral, Admin Pelotão (Aux Pel), Aux P1, Aux P2, Cmt Pelotão, Cmt Cia.
     const podeCartao = (typeof podeCartaoAniversario === 'function')
       ? podeCartaoAniversario(sessao)
-      : (nivel === 'admin_geral' || /aux\s*p?\s*1/.test(funcao) || /aux\s*p?\s*2/.test(funcao)
+      : (nivel === 'admin_geral' || nivel === 'admin_pelotao' || /aux\s*p?\s*1/.test(funcao) || /aux\s*p?\s*2/.test(funcao)
          || (/(cmt|comandante)/.test(funcao) && (/\bcia\b/.test(funcao) || /pelot|\bpel\b/.test(funcao))));
     // Um item com req:'x' só aparece quando canReq['x'] for verdadeiro.
     const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud, srai: podeSrai, cartao: podeCartao };
