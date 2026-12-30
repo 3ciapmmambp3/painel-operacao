@@ -104,6 +104,16 @@
       <h2>🗂️ Controle de FIU <span style="font-size:11px;color:var(--text-muted);font-weight:400;">— P2 · P1 · Cmt Cia</span></h2>
       <div id="resumo" style="font-size:11.5px;color:var(--text-muted);"></div>
     </div>
+
+    <div id="campanha-bar" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--bg-dark);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:14px;">
+      <div id="campanha-info" style="font-size:12.5px;color:var(--text-muted);flex:1;min-width:220px;">—</div>
+      <label style="font-size:10.5px;color:var(--text-muted);">Início <input type="date" id="campInicio" class="doc-inp"></label>
+      <label style="font-size:10.5px;color:var(--text-muted);">Fim <input type="date" id="campFim" class="doc-inp"></label>
+      <input type="text" id="campMsg" class="doc-inp" placeholder="Mensagem (opcional)" style="min-width:150px;">
+      <button class="btn-gold" id="btnAbrirCamp">Abrir período</button>
+      <button class="btn-outline" id="btnFecharCamp" style="display:none;">Fechar período</button>
+    </div>
+
     <div class="doc-filtros">
       <select id="fPel" class="doc-inp"><option value="">Todos os pelotões</option></select>
       <select id="fGp" class="doc-inp"><option value="">Todos os GP</option></select>
@@ -158,9 +168,6 @@
   </div>
 </div>
 
-<!-- container oculto p/ gerar PDF -->
-<div id="pdfHolder" style="position:fixed;left:-9999px;top:0;"></div>
-
 <script>
 const sessao = (function(){
   const raw = sessionStorage.getItem('poe_sessao_v2');
@@ -197,7 +204,9 @@ function podeGerir(){
 
 function fmtDataHora(d){ if(!d) return '—'; const dt=new Date(d); if(isNaN(dt)) return '—';
   return dt.toLocaleDateString('pt-BR')+' '+dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
-function fmtData(d){ if(!d) return '—'; const dt=new Date(d); if(isNaN(dt)) return String(d); return dt.toLocaleDateString('pt-BR'); }
+function fmtData(d){ if(!d) return '—';
+  const m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/); if(m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const dt=new Date(d); if(isNaN(dt)) return String(d); return dt.toLocaleDateString('pt-BR'); }
 function pelDe(g){ const m=String(g||'').toUpperCase().match(/(\d+)\s*PEL/); return m?m[1]:''; }
 function gpDe(g){ const m=String(g||'').toUpperCase().match(/(\d+)\s*GP/); return m?m[1]:''; }
 
@@ -220,14 +229,17 @@ function renderMinha(){
   const a = MINHA.atual;
   const info = a ? `Última FIU enviada em <b>${fmtData(a.data_envio)}</b> (${a.origem==='manual'?'via assinada anexada':'preenchida no painel'}).`
                  : 'Você ainda não enviou a sua FIU.';
+  const c = MINHA.campanha;
+  const prazo = c ? `<div style="font-size:12px;color:${MINHA.status==='EM DIA'?'var(--text-muted)':(c.dentro_prazo?'#ffa726':'#ef5350')};margin-top:2px;">📅 Período de preenchimento: <b>${fmtData(c.inicio)}</b> a <b>${fmtData(c.fim)}</b>${c.aberta?(c.dentro_prazo?' (aberto)':' — prazo encerrado'):' — encerrado'}${c.mensagem?` · ${esc(c.mensagem)}`:''}</div>` : '';
   const hist = (MINHA.historico||[]).map(h=>`<div class="hi">📄 ${fmtData(h.data_envio)} — ${h.origem==='manual'?'anexada':'digital'}${h.conferido_em?' · <span class="ok-tick">conferida pela P2</span>':''}</div>`).join('');
   box.innerHTML = `
     <div class="my-head">${stChip(MINHA.status)} <div style="font-size:13px;color:var(--text-white);">${info}</div></div>
+    ${prazo}
     <div class="my-actions">
       <button class="btn-gold" id="btnPreencher">✍️ Preencher no Painel</button>
       <button class="btn-outline" id="btnAnexar">📎 Anexar via assinada</button>
       ${a && a.dados ? '<button class="btn-outline" id="btnMeuPdf">🖨️ Gerar meu PDF preenchido</button>' : ''}
-      <button class="btn-outline" id="btnModelo">⬇️ Modelo em branco</button>
+      <button class="btn-outline" id="btnModelo">⬇️ Baixar modelo oficial</button>
     </div>
     ${hist?`<div class="my-hist"><div style="font-size:10.5px;text-transform:uppercase;color:var(--text-muted);font-weight:700;letter-spacing:.5px;">Histórico</div>${hist}</div>`:''}
   `;
@@ -380,82 +392,63 @@ async function salvarForm(gerarPdf){
 document.getElementById('fSalvar').onclick = ()=>salvarForm(false);
 document.getElementById('fSalvarPdf').onclick = ()=>salvarForm(true);
 
-/* ═══════════ PDF (html2pdf, mesmo padrão do Cartão) ═══════════ */
-function loadHtml2Pdf(){ return new Promise((res,rej)=>{ if(window.html2pdf) return res();
-  const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js';
-  s.onload=res; s.onerror=()=>rej(new Error('Falha ao carregar o gerador de PDF.')); document.head.appendChild(s); }); }
-function cx(val, opt){ return (val===opt?'☒':'☐')+' '+opt; }
-function ln(t){ return t ? esc(t) : '<span style="color:#000;border-bottom:1px solid #000;">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>'; }
-function fiuHTML(d){
-  d = d || {};
-  const row = (lbl,val)=>`<div style="margin:2px 0;"><b>${lbl}</b> ${ln(val)}</div>`;
-  return `<div class="fiu-doc" style="width:186mm;padding:4mm 2mm;font-family:Arial,Helvetica,sans-serif;color:#000;font-size:10.5pt;line-height:1.45;background:#fff;">
-    <div style="text-align:center;font-weight:bold;font-size:10pt;line-height:1.35;">
-      POLÍCIA MILITAR DE MINAS GERAIS<br>COMANDO DE POLICIAMENTO ESPECIALIZADO<br>
-      BATALHÃO DE POLÍCIA MILITAR DE MEIO AMBIENTE<br>AGÊNCIA OPERACIONAL DE INTELIGÊNCIA
-    </div>
-    <div style="text-align:center;font-weight:bold;font-size:12pt;margin:8px 0 1px;">FICHA DE INGRESSO NA UNIDADE – FIU</div>
-    <div style="text-align:center;font-size:8pt;color:#b00;margin-bottom:8px;">Preencher com caneta azul ou preta</div>
-
-    <div style="font-weight:bold;margin-top:6px;">1. IDENTIFICAÇÃO</div>
-    <div><b>Nº:</b> ${ln(d.num)} &nbsp;&nbsp; <b>Posto/Graduação:</b> ${ln(d.posto)} &nbsp;&nbsp; <b>Nº PM:</b> ${ln(d.numpm)}</div>
-    ${row('Nome completo:', d.nome)}
-
-    <div style="font-weight:bold;margin-top:8px;">2. ENDEREÇO E CONTATO</div>
-    <div><b>Endereço:</b> ${ln(d.endereco)} &nbsp;&nbsp; <b>Nº:</b> ${ln(d.end_num)}</div>
-    <div><b>Bairro:</b> ${ln(d.bairro)} &nbsp;&nbsp; <b>Município:</b> ${ln(d.municipio)}</div>
-    <div><b>Tipo de imóvel:</b> ${cx(d.imovel,'Próprio')} &nbsp; ${cx(d.imovel,'Alugado')} &nbsp; ${cx(d.imovel,'Cedido')} &nbsp; ${cx(d.imovel,'Outro')} ${d.imovel==='Outro'?esc(d.imovel_outro||''):''}</div>
-    <div><b>Telefone fixo:</b> ${ln(d.tel_fixo)} &nbsp;&nbsp; <b>Celular:</b> ${ln(d.celular)}</div>
-
-    <div style="font-weight:bold;margin-top:8px;">3. HISTÓRICO FUNCIONAL</div>
-    ${row('Unidade(s) anterior(es):', d.unidades_ant)}
-    ${row('Conceito atual:', d.conceito)}
-    <div><b>Motivo da transferência:</b> ${cx(d.motivo,'Necessidade de serviço')} &nbsp; ${cx(d.motivo,'Disciplina')} &nbsp; ${cx(d.motivo,'Interesse próprio')}</div>
-    <div><b>Responde a processo?</b> ${cx(d.processo,'Sim')} ${cx(d.processo,'Não')} &nbsp; <b>Nº:</b> ${ln(d.processo_num)}</div>
-    <div><b>Responde a sindicância?</b> ${cx(d.sindicancia,'Sim')} ${cx(d.sindicancia,'Não')} &nbsp; <b>Especificar:</b> ${ln(d.sindicancia_esp)}</div>
-
-    <div style="font-weight:bold;margin-top:8px;">4. ARMAMENTO</div>
-    <div><b>Armamento fixo:</b> ${cx(d.arma_fixa,'Sim')} ${cx(d.arma_fixa,'Não')}</div>
-    ${row('Modelo / Nº arma / Nº CRAF:', d.arma_fixa_desc)}
-    <div><b>Armamento particular:</b> ${cx(d.arma_part,'Sim')} ${cx(d.arma_part,'Não')}</div>
-    ${row('Modelo / Nº arma:', d.arma_part_desc)}
-
-    <div style="font-weight:bold;margin-top:8px;">5. VEÍCULOS E BENS</div>
-    <div><b>Possui veículo(s)?</b> ${cx(d.veiculo,'Sim')} ${cx(d.veiculo,'Não')}</div>
-    ${row('Placa / Marca / Modelo / Ano:', d.veiculo_desc)}
-    ${row('Desde quando:', d.veiculo_desde)}
-    <div><b>Possui outros bens ou imóveis?</b> ${cx(d.bens,'Sim')} ${cx(d.bens,'Não')}</div>
-    ${row('Quais / Endereço:', d.bens_desc)}
-
-    <div style="font-weight:bold;margin-top:8px;">6. OUTRAS ATIVIDADES</div>
-    <div><b>Exerce segunda atividade (remunerada ou voluntária)?</b> ${cx(d.atividade,'Sim')} ${cx(d.atividade,'Não')}</div>
-    ${row('Se sim, especificar:', d.atividade_desc)}
-    ${d.obs?`<div style="margin-top:3px;"><b>Observações:</b> ${esc(d.obs)}</div>`:''}
-
-    <div style="font-weight:bold;margin-top:8px;">7. DECLARAÇÃO</div>
-    <div>Declaro que os dados acima por mim prestados são verdadeiros.</div>
-    <div style="margin-top:2px;"><b>Local e data:</b> ${ln(d.local_data)}</div>
-    <div style="margin-top:10px;">Assinatura: ___________________________________________</div>
-    <div style="margin-top:10px;font-size:9.5pt;">
-      <b>Data da apresentação na Unidade:</b> ${ln(d.apresentacao_data)}<br>
-      <b>Entrada na P/2:</b> ${ln(d.entrada_p2_data)}<br>
-      <b>Militar que recebeu a declaração:</b> ${ln(d.militar_recebeu)}
-    </div>
-  </div>`;
+/* ═══════════ PDF — carimba no MODELO OFICIAL (pdf-lib), idêntico ═══════════ */
+const MODELO_URL = 'assets/fiu-modelo.pdf';
+let _modeloBytes = null;
+async function modeloBytes(){
+  if(!_modeloBytes){ const r = await fetch(MODELO_URL); if(!r.ok) throw new Error('Modelo oficial não encontrado.'); _modeloBytes = await r.arrayBuffer(); }
+  return _modeloBytes.slice(0);
 }
+function loadPdfLib(){ return new Promise((res,rej)=>{ if(window.PDFLib) return res();
+  const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+  s.onload=res; s.onerror=()=>rej(new Error('Falha ao carregar o gerador de PDF.')); document.head.appendChild(s); }); }
+function baixarBytes(bytes, nome){
+  const blob = new Blob([bytes], {type:'application/pdf'}); const url = URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=nome; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+}
+async function baixarModelo(){ try{ baixarBytes(await modeloBytes(), 'FIU - modelo.pdf'); }catch(e){ alert('Não foi possível baixar o modelo: '+e.message); } }
+
+// Coordenadas no PDF oficial (A4 595.4 × 841.8; y medido a partir do TOPO).
+const PGH = 841.8;
+const FIU_TXT = {
+  num:[103,210], posto:[256,210], numpm:[344,210], nome:[161,222.4],
+  endereco:[132,259.8], end_num:[379,259.8], bairro:[117,272.4], municipio:[305,272.4],
+  imovel_outro:[342,284.8], tel_fixo:[148,297.4], celular:[290,297.4],
+  unidades_ant:[188,334.6], conceito:[153,347.2], processo_num:[278,384.6], sindicancia_esp:[323,397.2],
+  arma_fixa_desc:[215,447], arma_part_desc:[168,472], veiculo_desc:[222,522.1], veiculo_desde:[153,534.5],
+  bens_desc:[166,559.6], atividade_desc:[167,621.7], local_data:[142,693.7],
+  apresentacao_data:[211,729.7], entrada_p2_data:[209,739.3], militar_recebeu:[231,758.8]
+};
+const FIU_CHK = {
+  imovel:{'Próprio':[153.2,285.4],'Alugado':[201.9,285.4],'Cedido':[255.3,285.4],'Outro':[303.5,285.4]},
+  motivo:{'Necessidade de serviço':[85,372.8],'Disciplina':[211.3,372.8],'Interesse próprio':[277.3,372.8]},
+  processo:{'Sim':[184.1,385.2],'Não':[218.1,385.2]},
+  sindicancia:{'Sim':[193.1,397.8],'Não':[227.1,397.8]},
+  arma_fixa:{'Sim':[158.4,435.2],'Não':[192.4,435.2]},
+  arma_part:{'Sim':[184.9,460.2],'Não':[218.9,460.2]},
+  veiculo:{'Sim':[163.1,510],'Não':[197.1,510]},
+  bens:{'Sim':[221.1,547.6],'Não':[254.9,547.6]},
+  atividade:{'Sim':[323.3,609.8],'Não':[357.3,609.8]}
+};
+function sanWin(s){ return String(s==null?'':s).replace(/[\u2013\u2014]/g,'-').replace(/[\u2018\u2019]/g,"'").replace(/[\u201C\u201D]/g,'"'); }
 async function gerarPDF(dados, modeloBranco){
   try{
-    await loadHtml2Pdf();
-    const holder = document.getElementById('pdfHolder');
-    holder.innerHTML = fiuHTML(modeloBranco ? {} : dados);
-    const el = holder.querySelector('.fiu-doc');
-    const nome = 'FIU' + (dados && dados.nome ? ' - '+String(dados.nome).replace(/[^\wÀ-ÿ ]/g,'').trim() : (modeloBranco?' - modelo':'')) + '.pdf';
-    await html2pdf().set({
-      margin:[10,8,12,8], filename:nome, image:{type:'jpeg',quality:0.98},
-      html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff'},
-      jsPDF:{unit:'mm',format:'a4',orientation:'portrait'}
-    }).from(el).save();
-    holder.innerHTML='';
+    if(modeloBranco){ await baixarModelo(); return; }
+    await loadPdfLib();
+    const doc = await PDFLib.PDFDocument.load(await modeloBytes());
+    const page = doc.getPages()[0];
+    const font = await doc.embedFont(PDFLib.StandardFonts.Helvetica);
+    const fontB = await doc.embedFont(PDFLib.StandardFonts.HelveticaBold);
+    const d = dados||{};
+    const put = (txt,x,yTop,size)=>{ if(txt==null||txt==='') return;
+      page.drawText(sanWin(txt), {x:x+1, y: PGH - yTop - 8, size:size||8.5, font, color:PDFLib.rgb(0.05,0.05,0.2)}); };
+    for(const k in FIU_TXT){ if(k==='imovel_outro' && d.imovel!=='Outro') continue; const p=FIU_TXT[k]; put(d[k], p[0], p[1]); }
+    for(const grp in FIU_CHK){ const sel=d[grp]; if(!sel) continue; const pos=FIU_CHK[grp][sel]; if(!pos) continue;
+      page.drawText('X', {x:pos[0]+0.6, y: PGH - pos[1] - 7, size:9, font:fontB, color:PDFLib.rgb(0,0,0)}); }
+    const bytes = await doc.save();
+    const nome = 'FIU' + (d.nome ? ' - '+sanWin(d.nome).replace(/[^\w\u00C0-\u017F ]/g,'').trim() : '') + '.pdf';
+    baixarBytes(bytes, nome);
   }catch(e){ alert('Não foi possível gerar o PDF: '+e.message); }
 }
 
@@ -580,10 +573,43 @@ async function toggleFis(r){
 document.getElementById('fBusca').addEventListener('input', renderLista);
 document.getElementById('btnLimpar').onclick = ()=>{ ['fPel','fGp','fStatus','fBusca'].forEach(id=>document.getElementById(id).value=''); renderLista(); };
 
+/* ═══════════ CAMPANHA / PRAZO (Aux P2) ═══════════ */
+let CAMPANHA = null;
+async function carregarCampanha(){
+  try{ CAMPANHA = await _sbRpc('fiu_campanha_atual', { p_token: sessao.token }); }catch(e){ CAMPANHA=null; }
+  renderCampanha();
+}
+function renderCampanha(){
+  const info = document.getElementById('campanha-info'), bF = document.getElementById('btnFecharCamp');
+  if(CAMPANHA && CAMPANHA.aberta){
+    info.innerHTML = `📅 Período <b style="color:#66bb6a">ABERTO</b>: <b>${fmtData(CAMPANHA.inicio)}</b> a <b>${fmtData(CAMPANHA.fim)}</b>${CAMPANHA.dentro_prazo?'':' <span style="color:#ef5350">(fora do prazo)</span>'}${CAMPANHA.mensagem?` · ${esc(CAMPANHA.mensagem)}`:''}`;
+    bF.style.display='';
+  } else if(CAMPANHA){
+    info.innerHTML = `Nenhum período aberto. Último: ${fmtData(CAMPANHA.inicio)} a ${fmtData(CAMPANHA.fim)}.`;
+    bF.style.display='none';
+  } else {
+    info.innerHTML = 'Nenhum período de preenchimento definido. Defina início e fim para cobrar a FIU da tropa (como a atualização de dados da P1).';
+    bF.style.display='none';
+  }
+}
+document.getElementById('btnAbrirCamp').onclick = async ()=>{
+  const ini=document.getElementById('campInicio').value, fim=document.getElementById('campFim').value, msg=document.getElementById('campMsg').value.trim();
+  if(!ini||!fim){ alert('Informe início e fim do período.'); return; }
+  if(fim<ini){ alert('O fim não pode ser antes do início.'); return; }
+  if(!confirm(`Abrir período de preenchimento da FIU de ${fmtData(ini)} a ${fmtData(fim)}?\n\nTodos os militares passam a ser cobrados (pendentes) até o fim do prazo.`)) return;
+  try{ await _sbRpc('fiu_campanha_abrir', { p_token: sessao.token, p_inicio: ini, p_fim: fim, p_mensagem: msg||null }); await carregarCampanha(); carregarLista(); }
+  catch(e){ alert('Erro: '+e.message); }
+};
+document.getElementById('btnFecharCamp').onclick = async ()=>{
+  if(!confirm('Fechar o período de preenchimento da FIU?')) return;
+  try{ await _sbRpc('fiu_campanha_fechar', { p_token: sessao.token }); await carregarCampanha(); carregarLista(); }
+  catch(e){ alert('Erro: '+e.message); }
+};
+
 /* ═══════════ init ═══════════ */
 if(sessao){
   carregarMinha();
-  if(podeGerir()){ document.getElementById('controle-card').style.display=''; carregarLista(); }
+  if(podeGerir()){ document.getElementById('controle-card').style.display=''; carregarCampanha(); carregarLista(); }
 }
 </script>
 
