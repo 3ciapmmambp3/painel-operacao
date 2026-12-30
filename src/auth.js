@@ -268,6 +268,10 @@ function podeCartaoAniversario(s){
   if (/(cmt|comandante)/.test(f) && (/\bcia\b/.test(f) || /pelot|\bpel\b/.test(f))) return true;
   return false;
 }
+/* Divulgação de Operações (coletiva de imprensa, P5): mesmo conjunto de acesso do
+   Cartão de Aniversário — Admin Geral/Pelotão, Aux P1, Aux P2, Cmt Pelotão, Cmt Cia.
+   Helper próprio p/ os perfis poderem divergir no futuro sem mexer no Cartão. */
+function podeDivulgacaoOperacao(s){ return podeCartaoAniversario(s); }
 /* Preenche um <select> de Lotação (optgroups por pelotão). value = canônico. */
 function grupPreencherSelect(sel, { placeholder = 'Selecione a Lotação' } = {}) {
   if (!sel) return;

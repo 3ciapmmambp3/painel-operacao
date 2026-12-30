@@ -118,7 +118,7 @@
     p5: [
       {ic:'🎂', t:'Aniversariantes da Companhia', h:'hub-p5.html'},
       {ic:'🎴', t:'Cartão de Aniversário', h:'cartao-aniversario.html', req:'cartao'},
-      {ic:'📣', t:'Divulgação de Operações', soon:true},
+      {ic:'📣', t:'Divulgação de Operações', h:'divulgacao-operacoes.html', req:'divulg'},
       {ic:'📰', t:'Notícias e Releases', soon:true},
       {ic:'📱', t:'Redes e Clipping', soon:true},
     ],
@@ -172,7 +172,7 @@
       : (nivel === 'admin_geral' || nivel === 'admin_pelotao' || /aux\s*p?\s*1/.test(funcao) || /aux\s*p?\s*2/.test(funcao)
          || (/(cmt|comandante)/.test(funcao) && (/\bcia\b/.test(funcao) || /pelot|\bpel\b/.test(funcao))));
     // Um item com req:'x' só aparece quando canReq['x'] for verdadeiro.
-    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud, srai: podeSrai, cartao: podeCartao };
+    const canReq = { gestP3: podeGestP3, vtr: podeGerenciarVtr, tta: podeGerenciarTTA, reqjud: podeReqJud, srai: podeSrai, cartao: podeCartao, divulg: podeCartao };
     const on = k => ativo===k ? ' active' : '';
 
     // Ícone pode ser um EMOJI ou um CAMINHO DE IMAGEM (ex.: assets/drone.png).
