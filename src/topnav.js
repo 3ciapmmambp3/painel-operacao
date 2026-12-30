@@ -76,6 +76,7 @@
     ],
     p2: [
       {ic:'🕵', t:'Inteligência', h:'analise-criminal.html?sub=inteligencia'},
+      {ic:'🪪', t:'FIU — Ficha de Ingresso', h:'fiu.html'},
       {ic:'🧩', t:'Produção de Conhecimento', soon:true},
       {ic:'🎯', t:'Alvos e Monitoramento', soon:true},
       {ic:'📈', t:'Estatística Criminal', soon:true},

@@ -209,6 +209,19 @@
 
   <div id="md-avisos" style="margin-bottom:22px;"></div>
 
+  <div id="md-aniversarios" style="margin-bottom:22px;"></div>
+  <style>
+    .aniv-card{border:1px solid var(--border);border-left:3px solid #d98cc8;border-radius:12px;background:var(--bg-card);overflow:hidden;}
+    .aniv-hdr{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#d98cc8;padding:11px 14px 6px;}
+    .aniv-hoje{display:flex;align-items:flex-start;gap:11px;background:linear-gradient(180deg,rgba(217,140,200,.12),transparent);border-top:1px solid var(--border);padding:11px 14px;}
+    .aniv-hoje .big{font-size:22px;}
+    .aniv-mes{padding:4px 14px 12px;}
+    .aniv-item{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--text-muted);padding:6px 0;border-top:1px dashed var(--border);}
+    .aniv-item .dd{min-width:30px;font-weight:800;color:var(--text-white);text-align:center;}
+    .aniv-item.hoje .dd{color:#d98cc8;}
+    .aniv-nome{color:var(--text-white);font-weight:600;}
+  </style>
+
   <div class="sec-title qr-head"><span>Acesso rápido</span>
     <button class="qr-edit-btn" id="qr-edit-btn" onclick="qrToggleEdit()">✏️ Personalizar</button></div>
   <div class="quick" id="quick"></div>
@@ -612,13 +625,15 @@ async function carregarAvisosMeuDia(){
       try{
         const rf=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/fiu_minha`,{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({p_token:sessao.token})});
         if(rf.ok){ const fm=await rf.json();
+          // Só avisa quando a P2 configurou um PERÍODO de preenchimento (campanha).
           const c = fm && fm.campanha;
-          const _dBR = s => { const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${m[3]}/${m[2]}/${m[1]}`:''; };
-          const prazoTxt = c ? ` O prazo de preenchimento vai de <b>${_dBR(c.inicio)}</b> a <b>${_dBR(c.fim)}</b>.` : '';
-          if(fm && fm.status==='PENDENTE'){
-            avisos.push({ic:'🪪',txt:`<b>FIU pendente</b> — você ainda não enviou a sua Ficha de Ingresso na Unidade (P2).${prazoTxt}`,lk:'fiu.html',lkTxt:'Preencher / anexar →'});
-          } else if(fm && fm.status==='VENCIDA'){
-            avisos.push({ic:'🪪',txt:`<b>FIU vencida</b> — sua Ficha de Ingresso na Unidade precisa de atualização.${c?` O prazo foi até <b>${_dBR(c.fim)}</b>.`:' (atualização anual)'}`,lk:'fiu.html',lkTxt:'Atualizar →'});
+          if(c){
+            const _dBR = s => { const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${m[3]}/${m[2]}/${m[1]}`:''; };
+            if(fm.status==='PENDENTE' && c.aberta){
+              avisos.push({ic:'🪪',txt:`<b>FIU pendente</b> — você ainda não enviou a sua Ficha de Ingresso na Unidade (P2). O prazo vai de <b>${_dBR(c.inicio)}</b> a <b>${_dBR(c.fim)}</b>.`,lk:'fiu.html',lkTxt:'Preencher / anexar →'});
+            } else if(fm.status==='VENCIDA'){
+              avisos.push({ic:'🪪',txt:`<b>FIU vencida</b> — sua Ficha de Ingresso na Unidade precisa de atualização. O prazo foi até <b>${_dBR(c.fim)}</b>.`,lk:'fiu.html',lkTxt:'Atualizar →'});
+            }
           }
         }
       }catch(e){}
@@ -949,6 +964,36 @@ function _copiarAviso(btn){
   if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(txt).then(done).catch(fb); } else { fb(); }
 }
 if(sessao) carregarAvisosMeuDia();
+
+// ── Aniversariantes da Companhia (card no Meu Dia) ──
+const _MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+async function carregarAniversarios(){
+  const box = document.getElementById('md-aniversarios');
+  if(!box) return;
+  try{
+    const H = { apikey: SB_AUTH_KEY, Authorization: 'Bearer '+SB_AUTH_KEY, 'Content-Type':'application/json' };
+    const r = await fetch(`${SB_AUTH_URL}/rest/v1/rpc/aniversariantes_mes`,{method:'POST',headers:H,body:JSON.stringify({p_token:sessao.token})});
+    if(!r.ok){ box.innerHTML=''; return; }
+    const lista = await r.json();
+    if(!Array.isArray(lista) || !lista.length){ box.innerHTML=''; return; }
+    const hoje = lista.filter(a=>a.is_hoje);
+    const mesNome = _MESES[(new Date().getMonth())] || '';
+    const nomeDe = a => `${_esc(a.posto_graduacao||'')} ${_esc(a.nome_guerra||a.nome_completo||'')}`.trim();
+    const gpDe = a => { const s=grupLabelCurto(a.grupamento_id)||''; return s?` · ${_esc(s)}`:''; };
+    let hojeHTML='';
+    if(hoje.length){
+      hojeHTML = `<div class="aniv-hoje"><div class="big">🎉</div><div><div style="color:var(--text-white);font-weight:700;font-size:13.5px;">Hoje é aniversário de ${hoje.map(nomeDe).join(', ')}!</div>
+        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Parabéns! 🎂</div></div></div>`;
+    }
+    const itens = lista.map(a=>`<div class="aniv-item${a.is_hoje?' hoje':''}"><span class="dd">${a.dia}</span><span><span class="aniv-nome">${nomeDe(a)}</span>${gpDe(a)}${a.is_hoje?' <span style="color:#d98cc8;font-weight:800;">• hoje</span>':''}</span></div>`).join('');
+    box.innerHTML = `<div class="aniv-card">
+      <div class="aniv-hdr">🎂 Aniversariantes de ${mesNome}</div>
+      ${hojeHTML}
+      <div class="aniv-mes">${itens}</div>
+    </div>`;
+  }catch(e){ box.innerHTML=''; }
+}
+if(sessao) carregarAniversarios();
 
 // ── Minhas tarefas (atribuídas nas seções + pessoais) ──
 const MT_PR = {alta:'Alta',media:'Média',baixa:'Baixa'};
