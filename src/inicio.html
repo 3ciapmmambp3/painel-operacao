@@ -473,6 +473,27 @@ async function demandasPendentesDoMeuGrupamento(){
 // ── Avisos para você (missão designada · inteligência da região · ficha pendente)
 //    Portado da Visão Geral (painel.html/carregarAvisosInicio). Info PESSOAL. ──
 function _gpDoColk(colK){ const p=String(colK||'').split('/'); return 'GP '+p[p.length-1].trim(); }
+
+// ── Mensagens de aniversário (rodízio: varia por pessoa e por dia) ──
+const MENS_ANIVER = [
+  {t:'Que sua trajetória continue sendo marcada pela honra, lealdade e dedicação. Que Deus abençoe sua vida com saúde, sabedoria e novas conquistas.', r:'Provérbios 22:1'},
+  {t:'Que Deus guie seus passos, proteja seus caminhos e renove diariamente suas forças. Que cada novo amanhecer traga esperança e motivos para agradecer.', r:'Salmos 121:7-8'},
+  {t:'Que nunca lhe faltem coragem para enfrentar desafios, determinação para alcançar objetivos e fé para seguir adiante. Feliz aniversário!', r:'Isaías 40:31'},
+  {t:'Que a experiência dos anos se transforme em sabedoria, que suas escolhas sejam iluminadas e que a vida continue proporcionando boas oportunidades.', r:'Provérbios 16:9'},
+  {t:'A vida é uma jornada de missões, aprendizados e conquistas. Que seu novo ciclo seja repleto de propósito, saúde e realizações.', r:'Colossenses 3:23'},
+  {t:'Que a tranquilidade esteja presente em seus dias, que a saúde acompanhe sua caminhada e que a felicidade encontre sempre espaço em sua vida.', r:'João 14:27'},
+  {t:'As maiores conquistas não são apenas as que recebemos, mas os exemplos que deixamos. Que sua história continue sendo motivo de orgulho e inspiração.', r:'Provérbios 10:7'},
+  {t:'Cada aniversário é uma nova oportunidade de recomeçar, aprender e realizar. Que este novo capítulo seja generoso em bênçãos e alegrias.', r:'Lamentações 3:22-23'},
+  {t:'Que Deus abençoe seu lar, fortaleça os laços familiares e conceda muitos momentos de alegria ao lado de quem faz a vida valer a pena.', r:'Números 6:24-26'},
+  {t:'Que nunca lhe falte direção para escolher os melhores caminhos, discernimento para decidir e confiança para construir novos horizontes.', r:'Provérbios 3:5-6'},
+  {t:'Que os desafios fortaleçam sua caminhada, que as dificuldades ensinem e que cada conquista seja motivo de gratidão. Continue firme em seus propósitos.', r:'Romanos 5:3-4'},
+  {t:'Hoje é dia de celebrar a vida! Que o novo ciclo venha com saúde, prosperidade, boas amizades e muitas realizações. Parabéns!', r:'Salmos 118:24'}
+];
+function _mensAniver(a){
+  const base = String((a&&a.id)||(a&&a.nome_completo)||'') + new Date().toDateString();
+  let h=0; for(let i=0;i<base.length;i++){ h=((h*31)+base.charCodeAt(i))>>>0; }
+  return MENS_ANIVER[h % MENS_ANIVER.length];
+}
 async function carregarAvisosMeuDia(){
   const box = document.getElementById('md-avisos');
   if(!box || !sessao) return;
@@ -506,13 +527,28 @@ async function carregarAvisosMeuDia(){
     const rb=await fetch(`${SB_AUTH_URL}/rest/v1/rpc/aniversariantes_mes`,{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({p_token:sessao.token})});
     if(rb.ok){ const todos=await rb.json();
       const hoje=(Array.isArray(todos)?todos:[]).filter(a=>a.is_hoje);
-      if(hoje.length){
-        const teasers=hoje.map(a=>{
-          const nome=`${_esc(a.posto_graduacao||'')} ${_esc(a.nome_guerra||a.nome_completo||'')}`.trim();
+      // Se EU for o aniversariante, recebo um parabéns personalizado; os
+      // demais entram na lista "parabenize o colega" (sem me incluir).
+      const souEu=hoje.find(a=>String(a.id)===String(sessao.id));
+      const outros=hoje.filter(a=>String(a.id)!==String(sessao.id));
+      if(souEu){
+        const meuNome=`${_esc(souEu.posto_graduacao||'')} ${_esc(souEu.nome_guerra||souEu.nome_completo||'')}`.trim();
+        const m=_mensAniver(souEu);
+        avisos.push({aniverEu:true,nome:meuNome,msg:_esc(m.t),ref:_esc(m.r)});
+      }
+      if(outros.length){
+        const teasers=outros.map(a=>{
+          const nomePlano=`${a.posto_graduacao||''} ${a.nome_guerra||a.nome_completo||''}`.trim();
+          const nome=_esc(nomePlano);
           const gp=grupLabelCurto(a.grupamento_id)||'';
-          return `<div style="font-size:12px;color:var(--text-muted);padding:6px 0 6px 29px;border-top:1px dashed var(--border);"><b style="color:var(--text-white);">${nome}</b>${gp?` · 🏠 ${_esc(gp)}`:''}</div>`;
+          const m=_mensAniver(a);
+          const copyTxt=_esc(`Feliz aniversário, ${nomePlano}! ${m.t} (${m.r})`);
+          return `<div style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);padding:6px 0 6px 29px;border-top:1px dashed var(--border);">
+            <span style="flex:1;min-width:0;"><b style="color:var(--text-white);">${nome}</b>${gp?` · 🏠 ${_esc(gp)}`:''}</span>
+            <button type="button" data-copy="${copyTxt}" onclick="_copiarAviso(this)" style="background:transparent;border:1px solid var(--border);color:var(--gold);font-weight:700;font-size:11px;padding:4px 9px;border-radius:7px;cursor:pointer;white-space:nowrap;flex-shrink:0;">📋 Copiar parabéns</button>
+          </div>`;
         }).join('');
-        avisos.push({aniver:true,n:hoje.length,teasers});
+        avisos.push({aniver:true,n:outros.length,teasers});
       }
     }
   }catch(e){}
@@ -877,6 +913,14 @@ async function carregarAvisosMeuDia(){
   if(!avisos.length){ box.innerHTML=''; return; }
   box.innerHTML = `<div class="avisos-hdr"><span class="avisos-bell">🔔</span> <span>Avisos para você</span></div><div class="avisos-card">`
     + avisos.map(a=>{
+        if(a.aniverEu){
+          return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,rgba(217,140,200,.12),transparent);">
+            <div style="display:flex;align-items:flex-start;gap:12px;font-size:13px;color:var(--text-white);">
+              <span style="font-size:17px;flex-shrink:0;">🎉</span>
+              <span style="flex:1;min-width:0;"><b>Feliz aniversário, ${a.nome}!</b> 🎂 “${a.msg}” <span style="color:var(--text-hint);white-space:nowrap;">(${a.ref})</span><br><span style="font-size:11.5px;color:var(--text-hint);">— Toda a 3ª Cia PM MAmb deseja a você um ótimo dia!</span></span>
+            </div>
+          </div>`;
+        }
         if(a.aniver){
           return `<div style="padding:12px 16px;border-bottom:1px solid var(--border);">
             <div style="display:flex;align-items:center;gap:12px;font-size:13px;color:var(--text-white);">
