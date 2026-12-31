@@ -30,6 +30,8 @@
     .q-empty{font-size:12px;color:var(--text-muted);grid-column:1/-1;padding:4px 0;}
     @media screen and (max-width:720px){ .grid,.grid3{grid-template-columns:1fr;} }
   </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
   <script src="pwa.js" defer></script>
 </head>
 <body>
@@ -146,6 +148,7 @@ let OPS = [];           // operações (operacoes_listar)
 let REGISTROS = [];     // registros de produtividade (Apps Script)
 let QUESITOS = [];      // catálogo de quesitos (operacao_quesitos_get)
 let QCAMPOS = [];       // quesitos numéricos aplicáveis à operação atual
+let REGS_ATUAL = 0;     // nº de relatórios somados na operação atual
 
 // Quesitos numéricos aplicáveis a uma operação (mesma regra da Produtividade).
 function camposDaOperacao(opNome){
@@ -218,6 +221,7 @@ function prefill(o){
       return `<div class="f"><label>${esc(c.label)}</label><input id="q${i}" data-tipo="${c.tipo}" value="${esc(val)}"></div>`;
     }).join('');
   }
+  REGS_ATUAL = regs.length;
   const st = document.getElementById('res-status');
   st.textContent = regs.length ? `somado de ${regs.length} relatório(s) desta operação` : 'nenhum relatório encontrado — preencha manualmente';
 }
@@ -269,45 +273,129 @@ document.getElementById('btnCopiar').onclick = async ()=>{
   catch(e){ const ta=document.getElementById('dizeres'); ta.focus(); ta.select(); document.execCommand('copy'); }
 };
 
-// ── PDF do briefing (html2pdf) ──
-function loadH2P(){ return new Promise((res,rej)=>{ if(window.html2pdf) return res();
-  const s=document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
-  s.onload=res; s.onerror=()=>rej(new Error('Falha ao carregar o gerador de PDF.')); document.head.appendChild(s); }); }
-function linhaPDF(rot, val){ if(String(val||'').trim()==='') return ''; return `<tr><td style="padding:5px 8px;border:1px solid #ccc;font-weight:700;background:#f3f3f3;width:55%;">${esc(rot)}</td><td style="padding:5px 8px;border:1px solid #ccc;text-align:right;font-weight:700;">${esc(val)}</td></tr>`; }
+// ── PDF do briefing (jsPDF — mesmo padrão do Relatório de Produtividade) ──
+function carregarImg_(src){ return new Promise(res=>{ const img=new Image();
+  img.onload=()=>{ try{ const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+    c.getContext('2d').drawImage(img,0,0); res({dataURL:c.toDataURL('image/png'), w:img.naturalWidth, h:img.naturalHeight}); }catch(e){ res(null); } };
+  img.onerror=()=>res(null); img.src=src; }); }
+function fmtInt(v){ return Math.round(parseNum(v)).toLocaleString('pt-BR'); }
+
 async function gerarPdf(){
-  const dizeres = document.getElementById('dizeres').value.trim() || gerarDizeres();
-  const nome = g('f_nome').trim() || 'Operação';
-  let topo = [
-    linhaPDF('Período', g('f_periodo')),
-    linhaPDF('Municípios', g('f_municipios')),
-    linhaPDF('Efetivo empenhado', g('f_efetivo')),
-    linhaPDF('Viaturas', g('f_viaturas'))
-  ];
-  let res = quesitosPreenchidos().map(x=>linhaPDF(x.label, x.val));
-  if(String(g('f_outros')).trim()) res.push(linhaPDF('Outras apreensões / observações', g('f_outros')));
-  const obj = g('f_objetivo').trim();
-  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#111;padding:26px 30px;max-width:720px;">
-    <div style="text-align:center;border-bottom:2px solid #1a2a3a;padding-bottom:10px;margin-bottom:14px;">
-      <div style="font-size:11px;color:#555;letter-spacing:.5px;">POLÍCIA MILITAR DE MINAS GERAIS · BPM MEIO AMBIENTE</div>
-      <div style="font-size:17px;font-weight:800;color:#1a2a3a;margin-top:2px;">3ª Companhia PM de Meio Ambiente</div>
-      <div style="font-size:13px;font-weight:700;margin-top:6px;">Briefing para Coletiva de Imprensa</div>
-    </div>
-    <h2 style="font-size:16px;color:#1a2a3a;margin:0 0 8px;">${esc(nome)}</h2>
-    ${obj?`<div style="font-size:12.5px;margin-bottom:12px;"><b>Objetivo:</b> ${esc(obj)}</div>`:''}
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px;">${topo.join('')}</table>
-    <div style="font-size:12px;font-weight:800;color:#1a2a3a;margin:6px 0 4px;">RESULTADOS</div>
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:16px;">${res.join('')||'<tr><td style="padding:5px 8px;border:1px solid #ccc;">—</td></tr>'}</table>
-    <div style="font-size:13px;font-weight:800;color:#1a2a3a;border-bottom:1px solid #ccc;padding-bottom:3px;margin-bottom:8px;">DIZERES</div>
-    <div style="font-size:12.5px;line-height:1.6;text-align:justify;white-space:pre-wrap;">${esc(dizeres)}</div>
-    <div style="margin-top:26px;font-size:12px;">${esc(g('f_portavoz'))}${g('f_cargo')?`<br>${esc(g('f_cargo'))}`:''}</div>
-    <div style="margin-top:22px;font-size:10px;color:#888;text-align:center;border-top:1px solid #ddd;padding-top:8px;">Gerado pelo Painel de Gestão Operacional — 3ª Cia PM MAmb</div>
-  </div>`;
+  const btn=document.getElementById('btnPdf'); const ot=btn.textContent; btn.disabled=true; btn.textContent='⏳ Gerando...';
   try{
-    await loadH2P();
-    const el = document.createElement('div'); el.innerHTML = html;
-    const fnome = ('Coletiva - '+nome).replace(/[^\w\u00C0-\u017F ]/g,'').trim()+'.pdf';
-    await html2pdf().set({ margin:[8,8,8,8], filename:fnome, image:{type:'jpeg',quality:0.96}, html2canvas:{scale:2,useCORS:true}, jsPDF:{unit:'mm',format:'a4',orientation:'portrait'} }).from(el).save();
+    if(!window.jspdf || !window.jspdf.jsPDF) throw new Error('Biblioteca de PDF não carregou — tente novamente.');
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({orientation:'portrait', unit:'mm', format:'a4'});
+    const pageW=doc.internal.pageSize.getWidth(), pageH=doc.internal.pageSize.getHeight();
+    const MARGIN=14, contentW=pageW-MARGIN*2;
+    const OURO=[155,138,92], OURO_CLARO=[212,185,104], ESCURO=[26,16,0];
+    const TXT=[40,32,20], MUTED=[120,110,90], LINHA=[225,220,205];
+    const TOP_TABELA=22, BOTTOM=16;
+    let y=0;
+    const novaPagina_=()=>{ doc.addPage(); y=TOP_TABELA; };
+    const garantir_=(h)=>{ if(y+h>pageH-BOTTOM) novaPagina_(); };
+
+    const nome=(g('f_nome').trim()||'Operação');
+    const per=g('f_periodo').trim(), mun=g('f_municipios').trim(), obj=g('f_objetivo').trim();
+    const dizeres=document.getElementById('dizeres').value.trim() || gerarDizeres();
+
+    // Cabeçalho institucional (brasões + 3 linhas + título)
+    const [imgEsq, imgDir] = await Promise.all([ carregarImg_('assets/escudo-cpe.png'), carregarImg_('assets/brasao-bpmmamb.png') ]);
+    const bh=18;
+    if(imgEsq) doc.addImage(imgEsq.dataURL,'PNG',MARGIN,10,bh*(imgEsq.w/imgEsq.h),bh);
+    if(imgDir){ const w=bh*(imgDir.w/imgDir.h); doc.addImage(imgDir.dataURL,'PNG',pageW-MARGIN-w,10,w,bh); }
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(30,24,14);
+    doc.text('Comando de Policiamento Especializado', pageW/2,13,{align:'center'});
+    doc.text('Batalhão de Polícia Militar de Meio Ambiente', pageW/2,17.5,{align:'center'});
+    doc.text('3ª Companhia de Polícia Militar de Meio Ambiente', pageW/2,22,{align:'center'});
+    doc.setFontSize(17); doc.setTextColor(20,16,8);
+    doc.text('DIVULGAÇÃO DE OPERAÇÃO', pageW/2,30,{align:'center'});
+    doc.setDrawColor(...OURO); doc.setLineWidth(0.7); doc.line(MARGIN,33,pageW-MARGIN,33);
+
+    // Operação em destaque + período + municípios
+    let hy=39;
+    doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(...OURO);
+    const opLines=doc.splitTextToSize('OPERAÇÃO: '+nome.toUpperCase(), contentW);
+    doc.text(opLines, pageW/2, hy, {align:'center'}); hy+=opLines.length*5.5+1;
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...TXT);
+    if(per){ doc.text(`Período: ${per}`, pageW/2, hy, {align:'center'}); hy+=4.5; }
+    if(mun){ const ml=doc.splitTextToSize(`Municípios: ${mun}`, contentW); doc.text(ml, pageW/2, hy, {align:'center'}); hy+=ml.length*4.5; }
+    doc.setFontSize(7.5); doc.setTextColor(...MUTED);
+    doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')}`, pageW/2, hy, {align:'center'}); hy+=3;
+    doc.setDrawColor(...LINHA); doc.setLineWidth(0.2); doc.line(MARGIN,hy,pageW-MARGIN,hy);
+    y=hy+7;
+
+    // Objetivo (box dourado, estilo "Resumo do período")
+    if(obj){
+      doc.setFont('helvetica','normal'); doc.setFontSize(9);
+      const linhas=doc.splitTextToSize(obj, contentW-10);
+      const boxH=linhas.length*4.4+12; garantir_(boxH);
+      doc.setFillColor(250,247,238); doc.setDrawColor(...OURO_CLARO); doc.setLineWidth(0.3);
+      doc.roundedRect(MARGIN,y,contentW,boxH,2,2,'FD');
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(...OURO);
+      doc.text('OBJETIVO DA OPERAÇÃO', MARGIN+5, y+6);
+      doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...TXT);
+      doc.text(linhas, MARGIN+5, y+11);
+      y+=boxH+8;
+    }
+
+    // Cards de empenho
+    const cards=[['Militares', g('f_efetivo')],['Viaturas', g('f_viaturas')],['Relatórios', REGS_ATUAL]];
+    const nC=cards.length, cw=(contentW-(nC-1)*4)/nC, chh=16; garantir_(chh+4);
+    cards.forEach((c,i)=>{ const x=MARGIN+i*(cw+4);
+      doc.setFillColor(247,244,235); doc.setDrawColor(...LINHA); doc.setLineWidth(0.1);
+      doc.roundedRect(x,y,cw,chh,1.5,1.5,'FD');
+      doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.setTextColor(30,24,14);
+      doc.text(fmtInt(c[1]||0), x+cw/2, y+8, {align:'center'});
+      doc.setFont('helvetica','normal'); doc.setFontSize(6.5); doc.setTextColor(...MUTED);
+      doc.text(String(c[0]).toUpperCase(), x+cw/2, y+12.5, {align:'center'});
+    });
+    y+=chh+8;
+
+    // Tabela de resultados (listrada dourada)
+    const body=quesitosPreenchidos().map(x=>[x.label, x.val]);
+    if(g('f_outros').trim()) body.push(['Outras apreensões / observações', g('f_outros').trim()]);
+    if(body.length){
+      garantir_(16);
+      doc.setFont('helvetica','bold'); doc.setFontSize(10.5); doc.setTextColor(...MUTED);
+      doc.text('RESULTADOS DA OPERAÇÃO', MARGIN, y);
+      doc.autoTable({ startY:y+3, head:[['Indicador','Total']], body, theme:'striped',
+        styles:{fontSize:8, cellPadding:2, textColor:TXT, lineColor:LINHA, lineWidth:0.1, overflow:'linebreak'},
+        headStyles:{fillColor:ESCURO, textColor:OURO_CLARO, fontStyle:'bold', fontSize:8},
+        alternateRowStyles:{fillColor:[247,244,235]},
+        columnStyles:{1:{halign:'right', fontStyle:'bold', cellWidth:45}},
+        margin:{top:TOP_TABELA, bottom:BOTTOM, left:MARGIN, right:MARGIN} });
+      y=doc.lastAutoTable.finalY+8;
+    }
+
+    // Dizeres
+    garantir_(20);
+    doc.setFont('helvetica','bold'); doc.setFontSize(10.5); doc.setTextColor(...MUTED);
+    doc.text('DIZERES PARA A COLETIVA', MARGIN, y); y+=5;
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...TXT);
+    doc.splitTextToSize(dizeres, contentW).forEach(ln=>{ garantir_(5); doc.text(ln, MARGIN, y); y+=5; });
+    y+=6;
+
+    // Porta-voz
+    const pv=g('f_portavoz').trim(), cargo=g('f_cargo').trim();
+    if(pv){ garantir_(12);
+      doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.setTextColor(...TXT); doc.text(pv, MARGIN, y); y+=4.5;
+      if(cargo){ doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text(cargo, MARGIN, y); y+=4.5; } }
+
+    // Rodapé + paginação
+    const totalPg=doc.getNumberOfPages();
+    for(let p=1;p<=totalPg;p++){ doc.setPage(p);
+      if(p>1){ doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(...OURO);
+        doc.text('Divulgação de Operação — '+nome, MARGIN, 12);
+        doc.setDrawColor(...OURO_CLARO); doc.setLineWidth(0.3); doc.line(MARGIN,14,pageW-MARGIN,14); }
+      doc.setDrawColor(...LINHA); doc.setLineWidth(0.2); doc.line(MARGIN,pageH-12,pageW-MARGIN,pageH-12);
+      doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(140,130,110);
+      doc.text('Painel de Gestão Operacional — 3ª Cia PM MAmb', MARGIN, pageH-8);
+      doc.text(`Página ${p} de ${totalPg}`, pageW-MARGIN, pageH-8, {align:'right'});
+    }
+    doc.save(('Coletiva - '+nome).replace(/[^\w\u00C0-\u017F ]/g,'').trim()+'.pdf');
   }catch(e){ alert('Não foi possível gerar o PDF: '+e.message); }
+  finally{ btn.disabled=false; btn.textContent=ot; }
 }
 document.getElementById('btnPdf').onclick = gerarPdf;
 
