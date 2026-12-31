@@ -59,11 +59,16 @@
 <main class="wrap">
   <div class="card">
     <h2>🗞️ Release / Imprensa — gerador para o WhatsApp</h2>
-    <div class="sub">Monte o release padrão da Cia. Preencha os campos e clique em <b>Gerar release</b> — o cabeçalho de brasão e o rodapé entram automáticos. Se escolher uma <b>operação</b>, a Produtividade vem <b>somada</b> dos relatórios; se não, você preenche o Resultado à mão.</div>
+    <div class="sub">Monte o release padrão da Cia. Para uma <b>ocorrência</b>, escolha o <b>Relatório de Serviço</b> abaixo que a <b>equipe, a viatura e o apoio</b> vêm preenchidos. Para somar a produtividade de uma <b>operação</b> inteira, escolha a operação. O cabeçalho de brasão e o rodapé entram automáticos ao clicar em <b>Gerar release</b>.</div>
     <div class="f" style="margin-top:12px;">
       <label>Operação (opcional — para somar a Produtividade)</label>
       <select id="op"><option value="">— Nenhuma (ocorrência avulsa) —</option></select>
       <div class="hint" id="res-status"></div>
+    </div>
+    <div class="f" style="margin-top:12px;">
+      <label>Puxar de um Relatório de Serviço (equipe, viatura e apoio)</label>
+      <select id="rel"><option value="">— Não puxar / preencher manual —</option></select>
+      <div class="hint" id="rel-status">Escolha um relatório para trazer automaticamente a equipe, a viatura principal e as equipes de apoio.</div>
     </div>
   </div>
 
@@ -153,6 +158,7 @@ function fmtResVal(n,tipo){
 let OPS = [];           // operações (operacoes_listar)
 let REGISTROS = [];     // registros de produtividade (Apps Script)
 let QUESITOS = [];      // catálogo de quesitos (operacao_quesitos_get)
+let RELATS = [];        // relatórios de serviço do escopo do usuário (relatorio_meus)
 
 // Quesitos numéricos aplicáveis a uma operação (mesma regra da Produtividade).
 function camposDaOperacao(opNome){
@@ -189,19 +195,30 @@ function prefillUnidade(){
 async function carregarTudo(){
   const selEl = document.getElementById('op');
   try{
-    const [ops, regs, ques] = await Promise.all([
+    const ehGestor = (sessao.nivel_acesso==='admin_geral' || sessao.nivel_acesso==='admin' || /cmt\s*cia|comandante.*cia/i.test(sessao.funcao||''));
+    const [ops, regs, ques, rels] = await Promise.all([
       _sbRpc('operacoes_listar', {}),
       fetch(`${SCRIPT_URL}?action=listarProdutividade`).then(r=>r.json()).catch(()=>[]),
-      _sbRpc('operacao_quesitos_get', {}).catch(()=>[])
+      _sbRpc('operacao_quesitos_get', {}).catch(()=>[]),
+      _sbRpc('relatorio_meus', {p_token: sessao.token, p_todos: ehGestor}).catch(()=>[])
     ]);
     OPS = Array.isArray(ops)?ops:[];
     REGISTROS = Array.isArray(regs) ? regs
               : (regs && Array.isArray(regs.produtividade)) ? regs.produtividade
               : (regs && Array.isArray(regs.dados)) ? regs.dados : [];
     QUESITOS = Array.isArray(ques)?ques:[];
+    RELATS = Array.isArray(rels) ? rels : (rels && Array.isArray(rels.dados)) ? rels.dados : [];
     OPS.sort((a,b)=>String(b.inicio||'').localeCompare(String(a.inicio||'')));
     selEl.innerHTML = '<option value="">— Nenhuma (ocorrência avulsa) —</option>' +
       OPS.map((o,i)=>`<option value="${i}">${esc(o.nome)}${o.inicio?` (${fmtData(o.inicio)})`:''}</option>`).join('');
+    const relEl = document.getElementById('rel');
+    relEl.innerHTML = '<option value="">— Não puxar / preencher manual —</option>' +
+      RELATS.slice(0,200).map((r,i)=>{
+        const dt=fmtData(r['Data']); const fr=(r['Fração de Atuação']||'').trim();
+        const cmd=((r['Comandante']||'').split(' - ').slice(-1)[0]||'').trim();
+        const tp=(r['Tipo de Serviço']||'').trim();
+        return `<option value="${i}">${esc(dt)}${fr?(' — '+esc(fr)):''}${cmd?(' — '+esc(cmd)):''}${tp?(' ('+esc(tp)+')'):''}</option>`;
+      }).join('');
   }catch(e){
     document.getElementById('res-status').textContent = 'Não foi possível carregar as operações: '+e.message;
   }
@@ -228,6 +245,67 @@ document.getElementById('op').addEventListener('change', e=>{
   if(!g('f_titulo').trim()) document.getElementById('f_titulo').value = nome.toUpperCase();
   st.textContent = regs.length ? `✔ Produtividade somada de ${regs.length} relatório(s) da operação.` : `Nenhum relatório encontrado para "${nome}".`;
   tag.textContent = regs.length ? `somado de ${regs.length} relatório(s)` : '';
+});
+
+// ── Puxar equipe / viatura / apoio de um Relatório de Serviço ──
+function tituloNome_(s){ return String(s||'').toLowerCase().split(/\s+/).map(w=> w ? w.charAt(0).toUpperCase()+w.slice(1) : w).join(' '); }
+function militarCurto_(s){
+  const p = String(s||'').split(' - ').map(x=>x.trim()).filter(Boolean);
+  if(p.length>=3) return p[1]+' '+tituloNome_(p.slice(2).join(' - '));   // matrícula - POSTO - NOME
+  if(p.length===2) return p[0]+' '+tituloNome_(p[1]);
+  return tituloNome_(p[0]||'');
+}
+function fracaoMunicipio_(fr){
+  const partes = String(fr||'').split(/[\/\-]/).map(x=>x.trim()).filter(Boolean);
+  for(let i=partes.length-1;i>=0;i--){ if(!/mamb|cia|pel|\bgp\b|\bpm\b/i.test(partes[i])) return partes[i]; }
+  return '';
+}
+function montarEquipe_(b1, cats){
+  const L=[]; let temApoio=false;
+  const cat = nome => (cats||[]).find(c=>c.categoria===nome);
+  const recursos = cat('Recursos Empregados');
+  let vtr=''; if(recursos && recursos.itens && recursos.itens[0]) vtr=(recursos.itens[0]['Prefixo Viatura Principal']||'').trim();
+  const cmdt=(b1['Comandante']||'').trim(), moto=(b1['Motorista']||'').trim();
+  const patr=(b1['Patrulheiro(s)']||'').split(';').map(s=>s.trim()).filter(Boolean);
+  if(vtr) L.push('🚔 VTR '+vtr);
+  if(cmdt) L.push('- '+militarCurto_(cmdt)+' (Cmt)');
+  if(moto) L.push('- '+militarCurto_(moto)+' (Mot)');
+  patr.forEach(p=>L.push('- '+militarCurto_(p)));
+  const apoio = cat('Equipe de Apoio');
+  if(apoio && apoio.itens && apoio.itens.length){
+    temApoio=true;
+    apoio.itens.forEach(it=>{
+      const uni=(it['Nome da Unidade']||'').trim(), vap=(it['Prefixo da Viatura de Apoio']||'').trim();
+      L.push(''); L.push('🚔 APOIO'+(uni?(' — '+uni):'')+(vap?(' · VTR '+vap):''));
+      const ac=(it['Comandante']||'').trim(), am=(it['Motorista']||'').trim();
+      const ap=(it['Patrulheiro(s)']||'').split(';').map(s=>s.trim()).filter(Boolean);
+      if(ac) L.push('- '+militarCurto_(ac)+' (Cmt)');
+      if(am) L.push('- '+militarCurto_(am)+' (Mot)');
+      ap.forEach(p=>L.push('- '+militarCurto_(p)));
+    });
+  }
+  return { texto:L.join('\n'), temApoio };
+}
+async function carregarRelatorio_(id){
+  const st=document.getElementById('rel-status'); st.textContent='⏳ Carregando relatório...';
+  try{
+    const data = await _sbRpc('relatorio_completo', {p_token: sessao.token, p_id: id});
+    if(!data || data.ok===false){ st.textContent='Não foi possível carregar este relatório.'; return; }
+    const b1=data.bloco1||{}, cats=data.categorias||[];
+    if(b1['Data']) document.getElementById('f_data').value = fmtData(b1['Data']);
+    const fr=(b1['Fração de Atuação']||b1['Fração de atuação']||'').trim();
+    if(fr){ const mun=fracaoMunicipio_(fr); if(mun){ document.getElementById('f_municipio').value=mun; document.getElementById('f_local').value=mun+'/MG'; } }
+    const eq = montarEquipe_(b1, cats);
+    if(eq.texto) document.getElementById('f_equipe').value = eq.texto;
+    const apoioCat = cats.find(c=>c.categoria==='Equipe de Apoio');
+    if(apoioCat && apoioCat.itens){ const uni=(apoioCat.itens.map(it=>(it['Nome da Unidade']||'').trim()).filter(Boolean))[0]; if(uni) document.getElementById('f_apoio').value=uni; }
+    st.textContent = '✔ Equipe, viatura'+(eq.temApoio?' e apoio':'')+' puxados do relatório. Ajuste o que precisar.';
+  }catch(e){ st.textContent='Erro ao carregar o relatório: '+e.message; }
+}
+document.getElementById('rel').addEventListener('change', e=>{
+  const i=e.target.value;
+  if(i===''){ document.getElementById('rel-status').textContent='Escolha um relatório para trazer automaticamente a equipe, a viatura principal e as equipes de apoio.'; return; }
+  const r = RELATS[+i]; if(r) carregarRelatorio_(r['ID Relatório']);
 });
 
 // ── Monta o release no formato padrão (WhatsApp) ──
