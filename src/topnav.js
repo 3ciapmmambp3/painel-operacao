@@ -119,7 +119,7 @@
       {ic:'🎂', t:'Aniversariantes da Companhia', h:'hub-p5.html'},
       {ic:'🎴', t:'Cartão de Aniversário', h:'cartao-aniversario.html', req:'cartao'},
       {ic:'📣', t:'Divulgação de Operações', h:'divulgacao-operacoes.html', req:'divulg'},
-      {ic:'📰', t:'Notícias e Releases', soon:true},
+      {ic:'🗞️', t:'Release / Imprensa', h:'release-imprensa.html', req:'divulg'},
       {ic:'📱', t:'Redes e Clipping', soon:true},
     ],
     srai: [
